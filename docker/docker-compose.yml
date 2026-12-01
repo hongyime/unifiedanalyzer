@@ -97,11 +97,11 @@ services:
       # this bind lets local UI fixes go live without rebuilding the large image.
       - "../frontend/dist:/app/frontend/dist:ro"
       # Collector media (read-only) for thumbnails of real media items.
-      - "/media/seagate-expansion/unifiedcollector/media:/app/collector_root/media:ro"
+      - "/media/seagatefatgreenNADD046Gunified/unifiedcollector/media:/app/collector_root/media:ro"
       # Derived artifacts (PDF images / video frames / ONNX models) on Z:.
-      - "/media/seagate-expansion/unifiedanalyzer/media_derived:/app/media_derived"
+      - "/media/seagatefatgreenNADD046Gunified/unifiedanalyzer/media_derived:/app/media_derived"
       # Append-only analyzer decision logs on Z:.
-      - "/media/seagate-expansion/unifiedanalyzer/decisions:/app/decisions"
+      - "/media/seagatefatgreenNADD046Gunified/unifiedanalyzer/decisions:/app/decisions"
     networks:
       - unifiedcollector_default
     restart: unless-stopped
@@ -144,7 +144,7 @@ services:
       COLLECTOR_MEDIA_ROOT: /app/collector_root
       FACE_MODEL_ROOT: /app/media_derived/faces
       # Scheduled analyzer DB dumps land on the host at
-      # /media/seagate-expansion/unifiedanalyzer/backups/db via the bind mount below.
+      # /media/seagatefatgreenNADD046Gunified/unifiedanalyzer/backups/db via the bind mount below.
       ANALYZER_DB_BACKUP_ENABLED: "${ANALYZER_DB_BACKUP_ENABLED:-0}"
       ANALYZER_DB_BACKUP_DIR: /app/backups/db
       ANALYZER_DB_BACKUP_HOUR_UTC: "${ANALYZER_DB_BACKUP_HOUR_UTC:-2}"
@@ -186,10 +186,10 @@ services:
     volumes:
       # Live-mount src (no image rebuild — shared Docker vhdx must not grow).
       - "../src:/app/src"
-      - "/media/seagate-expansion/unifiedcollector/media:/app/collector_root/media:ro"
-      - "/media/seagate-expansion/unifiedanalyzer/media_derived:/app/media_derived"
-      - "/media/seagate-expansion/unifiedanalyzer/backups/db:/app/backups/db"
-      - "/media/seagate-expansion/unifiedanalyzer/decisions:/app/decisions"
+      - "/media/seagatefatgreenNADD046Gunified/unifiedcollector/media:/app/collector_root/media:ro"
+      - "/media/seagatefatgreenNADD046Gunified/unifiedanalyzer/media_derived:/app/media_derived"
+      - "/media/seagatefatgreenNADD046Gunified/unifiedanalyzer/backups/db:/app/backups/db"
+      - "/media/seagatefatgreenNADD046Gunified/unifiedanalyzer/decisions:/app/decisions"
     networks:
       - unifiedcollector_default
     restart: unless-stopped
@@ -259,8 +259,8 @@ services:
       # src/face_worker.py + src/face/* take effect on `restart` without an
       # image rebuild (Q1 video ingest + Q3 detector gate). dist stays baked.
       - "../src:/app/src"
-      - "/media/seagate-expansion/unifiedcollector/media:/app/collector_root/media:ro"
-      - "/media/seagate-expansion/unifiedanalyzer/media_derived:/app/media_derived"
+      - "/media/seagatefatgreenNADD046Gunified/unifiedcollector/media:/app/collector_root/media:ro"
+      - "/media/seagatefatgreenNADD046Gunified/unifiedanalyzer/media_derived:/app/media_derived"
     networks:
       - unifiedcollector_default
     restart: unless-stopped

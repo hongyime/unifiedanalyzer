@@ -229,6 +229,7 @@ SOURCE_QUERIES = [
     {
         "source": "instagram",
         "interaction_type": "dm",
+        "required_tables": ["instagram_dm"],
         "query": """
             SELECT message_id AS record_id,
                    timestamp AS occurred_at,
@@ -402,6 +403,22 @@ def _format_source_query(spec: dict, since: datetime | None) -> tuple[str, list]
     return spec["query"].format(**format_args), params
 
 
+async def _collector_tables_exist(conn, table_names: list[str]) -> dict[str, bool]:
+    if not table_names:
+        return {}
+    rows = await conn.fetch(
+        """
+        SELECT table_name
+        FROM information_schema.tables
+        WHERE table_schema = 'public'
+          AND table_name = ANY($1::text[])
+        """,
+        table_names,
+    )
+    present = {str(row["table_name"]) for row in rows}
+    return {name: name in present for name in table_names}
+
+
 async def _insert_batch(batch: list[tuple]) -> None:
     pool = get_analyzer_pool()
     async with pool.acquire() as conn:
@@ -562,6 +579,26 @@ async def build_interaction_graph(
         batch: list[tuple] = []
         pool = get_analyzer_pool() if spec.get("db") == "analyzer" else collector
         async with pool.acquire() as conn:
+            required = spec.get("required_tables") or []
+            if required:
+                present = await _collector_tables_exist(conn, list(required))
+                missing = sorted(name for name, ok in present.items() if not ok)
+                if missing:
+                    key = f"{spec['source']}/{spec['interaction_type']}"
+                    stats["by_type"][key] = {
+                        "processed": 0,
+                        "inserted": 0,
+                        "resolved": 0,
+                        "skipped_unresolved": 0,
+                        "skipped_self": 0,
+                        "skipped_missing_tables": missing,
+                    }
+                    logger.warning(
+                        "Interaction %s: skipped missing collector table(s): %s",
+                        key,
+                        ", ".join(missing),
+                    )
+                    continue
             async with conn.transaction():
                 cursor = conn.cursor(query, *params, timeout=SOURCE_QUERY_TIMEOUT_SECONDS)
                 async for row in cursor:

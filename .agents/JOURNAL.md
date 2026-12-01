@@ -284,3 +284,6 @@ Added explicit development Compose, bind-mounted polling reload, isolated depend
 
 
 
+- 2026-10-21: Prepared `/media/sg-ultra` external binds and installed unit guards only; static checks passed, no deploy or daemon-reload. Active collector backup copy blocks cutover until completeness verification, writer quiescence, and final rsync from the live source; named DB volumes unchanged.
+
+- 2026-11-30: Takeover consolidation from t106/t10n/ses_ebd8: Supabase still restricted (402 exceed_db_size_quota, 401 invalid key; DB probe timeout); storage config corrected to real disk /media/seagatefatgreenNADD046Gunified (compose+systemd guard, no container recreate). Contract Step 2 started: re-derived 58-table contract with type/nullability+aliases, DM guards, live validator adapter, bounded freshness helper; 9 contract tests pass. Phase 1 held pending Bryan green light.

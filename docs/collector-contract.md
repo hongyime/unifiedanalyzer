@@ -1,8 +1,9 @@
 # Collector Contract & Baseline Specification
 
 > **Frozen Collector HEAD:** `c97391af (feat(extension): enable Lemon8 browser collection)`  
+> **Verified Live Snapshot:** `43ff5920875f82886da8c90b7fe0cb26b40c669a` (2026-11-30T00:09:00Z, read-only re-verify; collector worktree dirty)  
 > **Source Repository:** `~/Projects/unifiedcollector`  
-> **Contract Version:** 2026-10-14 Phase 0  
+> **Contract Version:** 2026-11-30 Step 2 re-derivation (user-approved scope)  
 > **Approved By:** Bryan (`[Approved] unifiedanalyzer_final_plan.md`)  
 > **Connection Constraint:** UnifiedAnalyzer connects to UnifiedCollector strictly read-only via `COLLECTOR_DATABASE_URL` (`unifiedcollector_postgres`). Analyzer never executes DDL or DML against the Collector database.
 

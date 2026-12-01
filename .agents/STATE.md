@@ -1,3 +1,24 @@
+# Takeover consolidation + Step 2 contract work (2026-11-30)
+
+## Decisions (Bryan, 2026-11-30)
+- Supabase: project scope **unknown - inventory first**; recovery **$0-preserving** (no upgrade/spend-cap); retention **1 week** (currently-relevant only; prune stale rows older than 7 days after access/inventory confirmed); single exporter **15-min host cron** (disable scheduler hook later); rotate rejected REST credential via approved secret path when access restored.
+- Contract Step 2: **proceed after fix list**; service display **source-based**; Strava unauth idle **quiet/noncritical** (preserve real errors/gaps); **all 15 new collector tables in Analyzer scope** (no freshness proof yet - flagged).
+- Phase 1: **keep waiting** until Bryan says unifiedcollector is done.
+- Storage: **use real disk path** `/media/seagatefatgreenNADD046Gunified/...` (where collector/analyzer data already lives). Do NOT use `/media/sg-ultra` (plain root-SSD dir with 4.6G partial copy, no analyzer dir). No copy/delete/migration of sg-ultra partial data.
+
+## Executed this session (read-only discovery + approved edits)
+- Herdr siblings read: `t106 unifiedanalyzer-diag-3410` (Supabase step-1 report, DONE) and `t10n unifiedanalyzer-reverify-3410` (contract re-verify step-1, DONE, NO-GO Step 2).
+- OpenCode sessions in project: `ses_dd4a...` (this session) and `ses_ebd8...` (Phase 1 gated, no edits).
+- Storage config corrected: `docker/docker-compose.yml` binds `sg-ultra` -> `/media/seagatefatgreenNADD046Gunified` (10 replacements, compose config --quiet OK). `~/.config/systemd/user/unifiedanalyzer-compose.service` guard updated; `systemctl --user daemon-reload` done; guard dir exists.
+- Supabase re-probe (read-only): REST root 401 Invalid API key; storage 402 exceed_db_size_quota; rest table probe 401; direct DB probe timed out (psycopg2 unavailable locally, docker psql timeout). Same restricted state as 2026-11-29 report. `last_sync.txt` still `2026-10-16T14:30:03Z`.
+- Contract Step 2 code changes: `src/pipeline/collector_contract.py` re-derived against live snapshot `43ff5920875f82886da8c90b7fe0cb26b40c669a` (2026-11-30T00:09:00Z) - 58 tables (43 active + 15 new), canonical live column names, expected type/nullability, COLUMN_ALIASES, ignore_deprecated used, unknown tables warning, read-only live schema adapter (`fetch_live_collector_schema`, `validate_live_collector_schema`), bounded index-aware freshness helper (`bounded_table_freshness`). `interaction_graph.py` and `account_proximity.py` guard dropped `instagram_dm`/`instagram_dm_thread` with structured warning skip. `docs/collector-contract.md` header updated with verified snapshot. Tests: `tests/test_collector_contract.py` 9 passed.
+
+## Not done / blocked
+- Phase 1: **held** until Bryan says unifiedcollector done.
+- Supabase: owner action required for $0-preserving access recovery; remote inventory/size/egress unverified; credential rotation pending approved secret path; choose/prune retention window after inventory.
+- Contract Step 2 remaining: full live validator run (read-only) against live collector recommended; ledger freshness wiring per source not done; contract doc body still mostly frozen text (header updated only); 15 new tables have contract entries but no runtime readers/ledger source queries; full test suite not run (only contract tests).
+- Inherited backlog: restore drill/full backup proof, readiness degraded checks, stream_alert_worker/face_worker triage - not executed.
+
 # Active task — Phase 1: Track Collector Phase 1 (Next up)
 Handoff: .agents/handoffs/2026-10-14-unifiedanalyzer-final-plan.md contains the complete Bryan-approved 10-phase plan and verified gap analysis.
 Status: Phase 0 is COMPLETED (commit e75a85d). Pinned Collector HEAD c97391af in docs/collector-contract.md; contract validator in src/pipeline/collector_contract.py and tests in tests/test_collector_contract.py (7/7 passed).

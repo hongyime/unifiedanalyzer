@@ -328,20 +328,30 @@ async def _add_follow_edges(acc: ProximityAccumulator) -> None:
 async def _add_dm_contacts(acc: ProximityAccumulator, owner_accounts: dict[str, set[str]]) -> None:
     pool = get_collector_pool()
     async with pool.acquire() as conn:
-        ig_rows = await conn.fetch("""
-            SELECT owner_account, sender_id, sender_username, count(*) AS messages, max(timestamp) AS last_seen
-            FROM instagram_dm
-            WHERE NULLIF(owner_account, '') IS NOT NULL
-              AND (NULLIF(sender_id, '') IS NOT NULL OR NULLIF(sender_username, '') IS NOT NULL)
-            GROUP BY owner_account, sender_id, sender_username
-        """)
-        ig_thread_rows = await conn.fetch("""
-            SELECT owner_account, unnest(participants) AS participant, count(*) AS threads
-            FROM instagram_dm_thread
-            WHERE NULLIF(owner_account, '') IS NOT NULL
-              AND participants IS NOT NULL
-            GROUP BY owner_account, participant
-        """)
+        ig_present = await conn.fetchval("SELECT to_regclass('public.instagram_dm') IS NOT NULL")
+        ig_thread_present = await conn.fetchval("SELECT to_regclass('public.instagram_dm_thread') IS NOT NULL")
+        ig_rows = []
+        ig_thread_rows = []
+        if ig_present:
+            ig_rows = await conn.fetch("""
+                SELECT owner_account, sender_id, sender_username, count(*) AS messages, max(timestamp) AS last_seen
+                FROM instagram_dm
+                WHERE NULLIF(owner_account, '') IS NOT NULL
+                  AND (NULLIF(sender_id, '') IS NOT NULL OR NULLIF(sender_username, '') IS NOT NULL)
+                GROUP BY owner_account, sender_id, sender_username
+            """)
+        else:
+            logger.warning("account_proximity: skipped missing collector table: instagram_dm")
+        if ig_thread_present:
+            ig_thread_rows = await conn.fetch("""
+                SELECT owner_account, unnest(participants) AS participant, count(*) AS threads
+                FROM instagram_dm_thread
+                WHERE NULLIF(owner_account, '') IS NOT NULL
+                  AND participants IS NOT NULL
+                GROUP BY owner_account, participant
+            """)
+        else:
+            logger.warning("account_proximity: skipped missing collector table: instagram_dm_thread")
         tt_rows = await conn.fetch("""
             SELECT owner_account, sender_uid, sender_secuid, count(*) AS messages, max(timestamp) AS last_seen
             FROM tiktok_dm

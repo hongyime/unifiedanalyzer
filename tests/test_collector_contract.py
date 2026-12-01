@@ -9,10 +9,12 @@ from pathlib import Path
 import pytest
 
 from src.pipeline.collector_contract import (
+    COLLECTOR_CONTRACT_COLUMN_SPECS,
     COLLECTOR_CONTRACT_TABLES,
     DEPRECATED_TABLES,
-    FUTURE_PHASE_TABLES,
     FROZEN_COLLECTOR_HEAD,
+    FUTURE_PHASE_TABLES,
+    VERIFIED_COLLECTOR_HEAD,
     validate_collector_schema,
 )
 from src.pipeline.timeline_builder import PLATFORM_QUERIES
@@ -22,9 +24,11 @@ DOCS_PATH = Path(__file__).resolve().parents[1] / "docs" / "collector-contract.m
 
 
 def test_contract_constants_integrity() -> None:
-    """Verify frozen commit and table sets."""
+    """Verify frozen/verified heads and table sets."""
     assert FROZEN_COLLECTOR_HEAD == "c97391af"
-    assert len(COLLECTOR_CONTRACT_TABLES) >= 35
+    assert VERIFIED_COLLECTOR_HEAD.startswith("43ff5920")
+    assert len(COLLECTOR_CONTRACT_TABLES) >= 43
+    assert set(COLLECTOR_CONTRACT_COLUMN_SPECS.keys()) == set(COLLECTOR_CONTRACT_TABLES.keys())
 
     # Core tables that must always be defined
     essential = [
@@ -91,20 +95,20 @@ def test_schema_validator_missing_column_fails_loudly() -> None:
     assert any("media_items" in err for err in report.errors)
 
 
-def test_schema_validator_flags_deprecated_and_future_tables() -> None:
-    """Validator detects deprecated and upcoming tables."""
+def test_schema_validator_flags_deprecated_and_unknown_tables() -> None:
+    """Validator detects deprecated tables and reports unknown tables when asked."""
     schema = {
         table: set(cols) for table, cols in COLLECTOR_CONTRACT_TABLES.items()
     }
     schema["instagram_dm"] = {"id", "thread_id", "text"}
-    schema["telegram_poll_votes"] = {"id", "poll_id", "voter_user_id"}
+    schema["some_future_collector_table"] = {"id"}
 
-    report = validate_collector_schema(schema)
+    report = validate_collector_schema(schema, include_unknown_tables=True)
     assert report.ok is True
     assert "instagram_dm" in report.deprecated_found
-    assert "telegram_poll_votes" in report.future_tables_detected
+    assert "some_future_collector_table" in report.unknown_tables
     assert any("instagram_dm" in w for w in report.warnings)
-    assert any("telegram_poll_votes" in w for w in report.warnings)
+    assert any("some_future_collector_table" in w for w in report.warnings)
 
 
 def test_platform_queries_conform_to_contract() -> None:
@@ -120,9 +124,36 @@ def test_platform_queries_conform_to_contract() -> None:
 
 
 def test_contract_doc_matches_spec() -> None:
-    """The markdown documentation in docs/collector-contract.md must reflect the frozen commit."""
+    """The markdown documentation in docs/collector-contract.md must reflect contract heads."""
     assert DOCS_PATH.exists(), "docs/collector-contract.md must exist"
     content = DOCS_PATH.read_text(encoding="utf-8")
     assert FROZEN_COLLECTOR_HEAD in content
+    assert VERIFIED_COLLECTOR_HEAD[:8] in content
     for table in ["media_items", "telegram_messages", "browser_ingest_events"]:
         assert table in content
+
+
+def test_schema_validator_type_and_nullability_mismatch() -> None:
+    schema = {table: set(cols) for table, cols in COLLECTOR_CONTRACT_TABLES.items()}
+    specs = {
+        table: {col: dict(meta) for col, meta in cols.items()}
+        for table, cols in COLLECTOR_CONTRACT_COLUMN_SPECS.items()
+    }
+    # wrong type
+    specs["media_items"]["id"]["type"] = "text"
+    # wrong nullability
+    specs["media_items"]["source"]["nullable"] = not specs["media_items"]["source"]["nullable"]
+    report = validate_collector_schema(schema, actual_column_specs=specs)
+    assert report.ok is False
+    assert "media_items" in report.type_mismatches
+    assert "id" in report.type_mismatches["media_items"]
+    assert "media_items" in report.nullability_mismatches
+    assert "source" in report.nullability_mismatches["media_items"]
+
+
+def test_deprecated_table_absent_is_not_error_when_ignored() -> None:
+    schema = {table: set(cols) for table, cols in COLLECTOR_CONTRACT_TABLES.items()}
+    report = validate_collector_schema(schema, ignore_deprecated=True)
+    assert report.ok is True
+    # deprecated tables are not in contract tables; absence is fine
+    assert "instagram_dm" not in report.missing_tables
