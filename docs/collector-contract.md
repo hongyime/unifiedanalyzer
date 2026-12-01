@@ -24,7 +24,7 @@
 
 ## 2. Catalog of Analyzer-Read Collector Tables & Key Columns
 
-Analyzer reads the following 45 tables from the Collector PostgreSQL database:
+Analyzer reads the following 58 tables from the Collector PostgreSQL database:
 
 ### 2.1 Media, Ingestion & Browser
 | Table | Key Columns Read by Analyzer | Analyzer Consumer Module |
@@ -50,6 +50,8 @@ Analyzer reads the following 45 tables from the Collector PostgreSQL database:
 | `telegram_reactions` | `id, message_id, user_id, emoji, added_at` | `timeline_builder.py` |
 | `telegram_message_locations` | `id, message_id, latitude, longitude, captured_at` | `timeline_builder.py`, `geocode.py` |
 | `telegram_user_accounts` | `id, platform_user_id, phone, username, first_name, last_name` | `entity_resolver.py` |
+| `telegram_poll_votes` *(new)* | `id, poll_id, user_id, option, voted_at, collected_at` | `timeline_builder.py`, `poll_graph.py` |
+| `telegram_join_leave_events` *(new)* | `id, chat_id, user_id, event_type, occurred_at, collected_at` | `timeline_builder.py`, `group_graph.py` |
 
 ### 2.4 WhatsApp
 | Table | Key Columns Read by Analyzer | Analyzer Consumer Module |
@@ -96,7 +98,27 @@ Analyzer reads the following 45 tables from the Collector PostgreSQL database:
 | `strava_athletes` | `id, platform_athlete_id, username, firstname, lastname` | `entity_resolver.py`, `strava_athlete_resolver.py` |
 | `strava_activity_comments` | `id, platform_activity_id, platform_athlete_id, athlete_name, comment_text, platform_created_at` | `timeline_builder.py` |
 
-### 2.9 Social Graph, Recon & Operations
+### 2.9 Pinterest, Snapchat & Airbnb (New in Contract Step 2)
+| Table | Key Columns Read by Analyzer | Analyzer Consumer Module |
+|---|---|---|
+| `pinterest_boards` | `id, platform_board_id, name, description, owner_id, collected_at` | `timeline_builder.py` |
+| `pinterest_pins` | `id, platform_pin_id, board_id, title, description, link, collected_at` | `timeline_builder.py`, `media_common.py` |
+| `pinterest_profiles` | `id, platform_user_id, username, full_name, bio, collected_at` | `entity_resolver.py` |
+| `snapchat_stories` | `id, platform_story_id, username, media_url, created_at, collected_at` | `timeline_builder.py` |
+| `snapchat_spotlights` | `id, platform_spotlight_id, author_username, caption, collected_at` | `timeline_builder.py` |
+| `snapchat_highlights` | `id, platform_highlight_id, username, title, collected_at` | `timeline_builder.py` |
+| `snapchat_profiles` | `id, platform_user_id, username, display_name, collected_at` | `entity_resolver.py` |
+| `airbnb_listings` | `id, platform_listing_id, host_id, title, location_lat, location_lng, collected_at` | `timeline_builder.py`, `geo_resolver.py` |
+| `airbnb_hosts` | `id, platform_host_id, name, superhost, collected_at` | `entity_resolver.py` |
+| `airbnb_reviews` | `id, platform_review_id, listing_id, reviewer_id, comments, collected_at` | `timeline_builder.py` |
+| `airbnb_profiles` | `id, platform_user_id, name, location, collected_at` | `entity_resolver.py` |
+
+### 2.10 Bluesky (New in Contract Step 2)
+| Table | Key Columns Read by Analyzer | Analyzer Consumer Module |
+|---|---|---|
+| `bluesky_profiles` | `id, did, handle, display_name, description, collected_at` | `entity_resolver.py` |
+
+### 2.11 Social Graph, Recon & Operations
 | Table | Key Columns Read by Analyzer | Analyzer Consumer Module |
 |---|---|---|
 | `social_users` | `platform, platform_user_id, username, display_name, profile_url, avatar_url` | `entity_resolver.py`, `timeline_builder.py` |
@@ -106,6 +128,7 @@ Analyzer reads the following 45 tables from the Collector PostgreSQL database:
 | `recon_observations` | `id, target_id, module, observation_type, observation_data, observed_at` | `recon_bridge.py` |
 | `recon_targets` | `id, target_type, target_value, status, created_at` | `recon_bridge.py` |
 | `search_results` | `id, query_id, title, url, snippet, collected_at` | `data_quality_ledger.py` |
+| `search_documents` *(new)* | `id, url, title, content_type, text_content, collected_at` | `timeline_builder.py`, `document_processor.py` |
 
 ---
 
@@ -157,6 +180,14 @@ Analyzer reads the following 45 tables from the Collector PostgreSQL database:
 * `search`: ok
 * `github`: analyzer_only (target idle)
 * `exposure`: gap (target idle)
+* `strava`: idle (no auth configured)
+* `lemon8`: ok
+* `youtube`: ok
+* `pinterest`: pending (Phase 5a)
+* `snapchat`: pending (Phase 5b)
+* `airbnb`: pending (Phase 5c)
+* `bluesky`: pending (Phase 6)
+* `recon`: pending
 
 ---
 

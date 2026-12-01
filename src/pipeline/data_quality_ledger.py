@@ -22,16 +22,28 @@ DEFAULT_LEDGER_SOURCES = (
     "search",
     "github",
     "exposure",
+    "strava",
+    "lemon8",
+    "youtube",
+    "pinterest",
+    "snapchat",
+    "airbnb",
+    "bluesky",
+    "recon",
 )
 
 
 RAW_SOURCE_QUERIES: dict[str, tuple[tuple[str, str, tuple[Any, ...]], ...]] = {
     "facebook": (
         ("facebook_posts", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM facebook_posts WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
+        ("facebook_profiles", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM facebook_profiles WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
         ("media_items", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM media_items WHERE source = $1 AND collected_at >= NOW() - ($2::int * INTERVAL '1 hour')", ("facebook",)),
         ("browser_ingest_events", "SELECT COALESCE(SUM(stored_count),0)::int AS count, MAX(created_at) AS latest FROM browser_ingest_events WHERE platform = $1 AND endpoint <> 'browser_heartbeat' AND created_at >= NOW() - ($2::int * INTERVAL '1 hour')", ("facebook",)),
     ),
     "instagram": (
+        ("instagram_posts", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM instagram_posts WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
+        ("instagram_comments", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM instagram_comments WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
+        ("instagram_profiles", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM instagram_profiles WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
         ("media_items", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM media_items WHERE source = $1 AND collected_at >= NOW() - ($2::int * INTERVAL '1 hour')", ("instagram",)),
         ("browser_ingest_events", "SELECT COALESCE(SUM(stored_count),0)::int AS count, MAX(created_at) AS latest FROM browser_ingest_events WHERE platform = $1 AND endpoint <> 'browser_heartbeat' AND created_at >= NOW() - ($2::int * INTERVAL '1 hour')", ("instagram",)),
     ),
@@ -41,20 +53,30 @@ RAW_SOURCE_QUERIES: dict[str, tuple[tuple[str, str, tuple[Any, ...]], ...]] = {
         ("browser_ingest_events", "SELECT COALESCE(SUM(stored_count),0)::int AS count, MAX(created_at) AS latest FROM browser_ingest_events WHERE platform = $1 AND endpoint <> 'browser_heartbeat' AND created_at >= NOW() - ($2::int * INTERVAL '1 hour')", ("threads",)),
     ),
     "tiktok": (
+        ("tiktok_posts", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM tiktok_posts WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
+        ("tiktok_comments", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM tiktok_comments WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
+        ("tiktok_profiles", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM tiktok_profiles WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
         ("media_items", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM media_items WHERE source = $1 AND collected_at >= NOW() - ($2::int * INTERVAL '1 hour')", ("tiktok",)),
         ("browser_ingest_events", "SELECT COALESCE(SUM(stored_count),0)::int AS count, MAX(created_at) AS latest FROM browser_ingest_events WHERE platform = $1 AND endpoint <> 'browser_heartbeat' AND created_at >= NOW() - ($2::int * INTERVAL '1 hour')", ("tiktok",)),
     ),
     "x": (
         ("x_posts", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM x_posts WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
+        ("x_profiles", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM x_profiles WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
         ("media_items", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM media_items WHERE source = $1 AND collected_at >= NOW() - ($2::int * INTERVAL '1 hour')", ("x",)),
         ("browser_ingest_events", "SELECT COALESCE(SUM(stored_count),0)::int AS count, MAX(created_at) AS latest FROM browser_ingest_events WHERE platform = $1 AND endpoint <> 'browser_heartbeat' AND created_at >= NOW() - ($2::int * INTERVAL '1 hour')", ("x",)),
     ),
     "telegram": (
         ("telegram_messages", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM telegram_messages WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
+        ("telegram_users", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM telegram_users WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
+        ("telegram_join_leave_events", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM telegram_join_leave_events WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
+        ("telegram_poll_votes", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM telegram_poll_votes WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
+        ("telegram_message_locations", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM telegram_message_locations WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
         ("media_items", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM media_items WHERE source = $1 AND collected_at >= NOW() - ($2::int * INTERVAL '1 hour')", ("telegram",)),
     ),
     "whatsapp": (
         ("whatsapp_messages", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM whatsapp_messages WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
+        ("whatsapp_users", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM whatsapp_users WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
+        ("whatsapp_message_locations", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM whatsapp_message_locations WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
         ("media_items", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM media_items WHERE source = $1 AND collected_at >= NOW() - ($2::int * INTERVAL '1 hour')", ("whatsapp",)),
     ),
     "website": (
@@ -62,12 +84,57 @@ RAW_SOURCE_QUERIES: dict[str, tuple[tuple[str, str, tuple[Any, ...]], ...]] = {
     ),
     "search": (
         ("search_results", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM search_results WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
+        ("search_documents", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM search_documents WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
     ),
     "github": (
+        ("github_commits", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM github_commits WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
+        ("github_issues", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM github_issues WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
+        ("github_users", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM github_users WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
         ("media_items", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM media_items WHERE source = $1 AND collected_at >= NOW() - ($2::int * INTERVAL '1 hour')", ("github",)),
     ),
     "exposure": (
         ("exposure_findings", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM exposure_findings WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
+    ),
+    # New sources added 2026-11-30
+    "strava": (
+        ("strava_activities", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM strava_activities WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
+        ("strava_activity_comments", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM strava_activity_comments WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
+        ("strava_athletes", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM strava_athletes WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
+        ("media_items", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM media_items WHERE source = $1 AND collected_at >= NOW() - ($2::int * INTERVAL '1 hour')", ("strava",)),
+    ),
+    "lemon8": (
+        ("lemon8_posts", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM lemon8_posts WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
+        ("lemon8_profiles", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM lemon8_profiles WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
+        ("media_items", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM media_items WHERE source = $1 AND collected_at >= NOW() - ($2::int * INTERVAL '1 hour')", ("lemon8",)),
+    ),
+    "youtube": (
+        ("youtube_videos", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM youtube_videos WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
+        ("youtube_comments", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM youtube_comments WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
+        ("youtube_channels", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM youtube_channels WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
+        ("media_items", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM media_items WHERE source = $1 AND collected_at >= NOW() - ($2::int * INTERVAL '1 hour')", ("youtube",)),
+    ),
+    "pinterest": (
+        ("pinterest_boards", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM pinterest_boards WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
+        ("pinterest_pins", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM pinterest_pins WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
+        ("media_items", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM media_items WHERE source = $1 AND collected_at >= NOW() - ($2::int * INTERVAL '1 hour')", ("pinterest",)),
+    ),
+    "snapchat": (
+        ("snapchat_stories", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM snapchat_stories WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
+        ("snapchat_spotlights", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM snapchat_spotlights WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
+        ("snapchat_highlights", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM snapchat_highlights WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
+        ("media_items", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM media_items WHERE source = $1 AND collected_at >= NOW() - ($2::int * INTERVAL '1 hour')", ("snapchat",)),
+    ),
+    "airbnb": (
+        ("airbnb_listings", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM airbnb_listings WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
+        ("airbnb_hosts", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM airbnb_hosts WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
+        ("airbnb_reviews", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM airbnb_reviews WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
+    ),
+    "bluesky": (
+        ("bluesky_profiles", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM bluesky_profiles WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
+    ),
+    "recon": (
+        ("recon_targets", "SELECT COUNT(*)::int AS count, MAX(created_at) AS latest FROM recon_targets WHERE created_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
+        ("recon_observations", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM recon_observations WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
     ),
 }
 
