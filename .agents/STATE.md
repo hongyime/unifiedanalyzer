@@ -1,4 +1,6 @@
-# Contract Step 2 in progress — 2026-11-30
+# Contract Step 2 COMPLETE — Supabase blocked (org quota) — 2026-12-02
+
+**Handoff**: See `.agents/handoffs/2026-12-02-kiro-to-agy.md` for Agy continuation.
 
 ## Decisions (Bryan, 2026-11-30)
 - Supabase: project scope **unknown - inventory first**; recovery **$0-preserving** (no upgrade/spend-cap); retention **1 week** (currently-relevant only; prune stale rows older than 7 days after access/inventory confirmed); single exporter **15-min host cron** (disable scheduler hook later); rotate rejected REST credential via approved secret path when access restored.
