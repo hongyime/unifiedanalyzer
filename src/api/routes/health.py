@@ -103,6 +103,7 @@ async def _supabase_export_health(conn) -> dict:
     config = supabase_export_config()
     mode = str(config.get("mode") or "disabled")
     threshold = _env_int("ANALYZER_HEALTH_SUPABASE_READY_WARN_THRESHOLD", 0, minimum=0)
+    retention_days = _env_int("SUPABASE_REMOTE_RETENTION_DAYS", 7, minimum=0)
     section = {
         "configured": bool(config.get("configured")),
         "mode": mode,
@@ -112,6 +113,8 @@ async def _supabase_export_health(conn) -> dict:
         "state": "disabled" if mode == "disabled" else "unknown",
         "ready_to_export": None,
         "exported_count": None,
+        "exported_recent_count": None,
+        "remote_retention_days": retention_days,
         "pending_non_exportable": None,
         "ready_warn_threshold": threshold,
         "detail": "Supabase export disabled",
@@ -126,27 +129,40 @@ async def _supabase_export_health(conn) -> dict:
                 "state": "schema_missing",
                 "ready_to_export": 0,
                 "exported_count": 0,
+                "exported_recent_count": 0,
                 "pending_non_exportable": 0,
                 "detail": "normalized_indicators table is missing",
             })
             return section
+        recent_filter = (
+            f"AND last_seen_at >= NOW() - INTERVAL '{int(retention_days)} days'"
+            if retention_days > 0
+            else ""
+        )
         row = await conn.fetchrow(
-            """
+            f"""
             SELECT
                 COUNT(*) FILTER (WHERE supabase_exportable AND export_status IN ('pending','retry'))::int
                     AS ready_to_export,
                 COUNT(*) FILTER (WHERE export_status = 'exported')::int AS exported_count,
+                COUNT(*) FILTER (
+                    WHERE export_status = 'exported'
+                    {recent_filter}
+                )::int AS exported_recent_count,
                 COUNT(*) FILTER (WHERE NOT supabase_exportable AND export_status = 'pending')::int
                     AS pending_non_exportable
             FROM normalized_indicators
             """
         )
-        ready = int(row["ready_to_export"] or 0)
-        exported = int(row["exported_count"] or 0)
-        pending_non_exportable = int(row["pending_non_exportable"] or 0)
+        row_dict = dict(row)
+        ready = int(row_dict.get("ready_to_export") or 0)
+        exported = int(row_dict.get("exported_count") or 0)
+        exported_recent = row_dict.get("exported_recent_count")
+        pending_non_exportable = int(row_dict.get("pending_non_exportable") or 0)
         section.update({
             "ready_to_export": ready,
             "exported_count": exported,
+            "exported_recent_count": int(exported_recent or 0) if exported_recent is not None else None,
             "pending_non_exportable": pending_non_exportable,
         })
         if ready > threshold:

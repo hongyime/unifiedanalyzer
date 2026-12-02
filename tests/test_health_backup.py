@@ -151,7 +151,14 @@ async def test_supabase_export_health_ok_when_drained_and_populated(monkeypatch)
 
         async def fetchrow(self, sql):
             assert "ready_to_export" in sql
-            return {"ready_to_export": 0, "exported_count": 12, "pending_non_exportable": 3}
+            assert "exported_recent_count" in sql
+            assert "INTERVAL '7 days'" in sql
+            return {
+                "ready_to_export": 0,
+                "exported_count": 12,
+                "exported_recent_count": 4,
+                "pending_non_exportable": 3,
+            }
 
     result = await health._supabase_export_health(Conn())
 
@@ -159,6 +166,8 @@ async def test_supabase_export_health_ok_when_drained_and_populated(monkeypatch)
     assert result["state"] == "ok"
     assert result["ready_to_export"] == 0
     assert result["exported_count"] == 12
+    assert result["exported_recent_count"] == 4
+    assert result["remote_retention_days"] == 7
 
 
 @pytest.mark.asyncio

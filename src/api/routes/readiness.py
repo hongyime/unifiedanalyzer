@@ -37,7 +37,7 @@ USER_STORIES: dict[str, dict[str, str]] = {
         "actor": "analyst",
         "story": "I can consume compact Analyzer indicators from Supabase without receiving a raw Collector mirror.",
         "value": "Confirms the Supabase product path is populated, drained, remotely readable, and privacy-bounded.",
-        "proves": "Local export is ok, backlog is zero, remote row count covers local exported rows, and raw_mirror is false.",
+        "proves": "Local export is ok, backlog is zero, remote row count covers retained exported rows, and raw_mirror is false.",
     },
     "backup_restorable": {
         "actor": "operator",
@@ -972,6 +972,25 @@ def _scheduler_progress_ok(incremental: dict[str, Any], full: dict[str, Any]) ->
     return full_fresh_or_running and incremental_only_stale
 
 
+def _supabase_populated_ok(supabase: dict[str, Any], supabase_remote: dict[str, Any]) -> bool:
+    """Return True when Supabase export is drained and remote covers retained rows."""
+    supabase_exported_count = int(supabase.get("exported_count") or 0)
+    supabase_remote_count = int(supabase_remote.get("row_count") or 0)
+    if not (
+        supabase.get("ok") is True
+        and supabase.get("ready_to_export") == 0
+        and supabase_exported_count > 0
+        and supabase.get("raw_mirror") is False
+        and supabase_remote.get("reachable") is True
+        and supabase_remote.get("table_exists") is True
+    ):
+        return False
+    raw_recent = supabase.get("exported_recent_count")
+    if raw_recent is None:
+        return supabase_remote_count >= supabase_exported_count
+    return supabase_remote_count >= int(raw_recent or 0)
+
+
 def build_readiness_report(
     health: dict[str, Any],
     collector_status: dict[str, Any],
@@ -986,8 +1005,6 @@ def build_readiness_report(
     full = scheduler.get("full_resolution") or {}
     supabase = health.get("supabase_export") or {}
     supabase_remote = supabase.get("remote_readback") or {}
-    supabase_exported_count = int(supabase.get("exported_count") or 0)
-    supabase_remote_count = int(supabase_remote.get("row_count") or 0)
     backup = health.get("last_backup_run") or {}
     decision_log = health.get("decision_log") or {}
     face_audit = health.get("face_bridge_audit") or {}
@@ -1047,15 +1064,7 @@ def build_readiness_report(
         _check(
             check_id="supabase_populated",
             title="Analyzer is populating Supabase with compact indicators",
-            ok=(
-                supabase.get("ok") is True
-                and supabase.get("ready_to_export") == 0
-                and supabase_exported_count > 0
-                and supabase.get("raw_mirror") is False
-                and supabase_remote.get("reachable") is True
-                and supabase_remote.get("table_exists") is True
-                and supabase_remote_count >= supabase_exported_count
-            ),
+            ok=_supabase_populated_ok(supabase, supabase_remote),
             detail="Supabase export must be drained, remotely readable, populated, and limited to normalized indicators.",
             evidence=supabase,
         ),

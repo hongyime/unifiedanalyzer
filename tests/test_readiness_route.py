@@ -783,6 +783,34 @@ def test_build_readiness_report_degrades_when_supabase_remote_count_lags_local_e
     assert supabase["evidence"]["remote_readback"]["row_count"] == 1200
 
 
+def test_build_readiness_report_allows_pruned_remote_when_recent_exported_is_zero():
+    health = _healthy_health()
+    health["supabase_export"]["exported_count"] = 32266
+    health["supabase_export"]["exported_recent_count"] = 0
+    health["supabase_export"]["remote_readback"]["row_count"] = 0
+
+    report = readiness.build_readiness_report(health, _healthy_collector())
+    supabase = next(item for item in report["checks"] if item["id"] == "supabase_populated")
+
+    assert report["ok"] is True
+    assert report["status"] == "ok"
+    assert supabase["ok"] is True
+
+
+def test_build_readiness_report_degrades_when_remote_lags_recent_exported_count():
+    health = _healthy_health()
+    health["supabase_export"]["exported_count"] = 32266
+    health["supabase_export"]["exported_recent_count"] = 25
+    health["supabase_export"]["remote_readback"]["row_count"] = 10
+
+    report = readiness.build_readiness_report(health, _healthy_collector())
+    supabase = next(item for item in report["checks"] if item["id"] == "supabase_populated")
+
+    assert report["ok"] is False
+    assert report["status"] == "degraded"
+    assert supabase["ok"] is False
+
+
 def test_build_readiness_report_degrades_on_hard_realtime_failure():
     collector = _healthy_collector()
     collector["summary"]["realtime_failed_sources"] = [
