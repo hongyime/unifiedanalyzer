@@ -130,11 +130,11 @@ RAW_SOURCE_QUERIES: dict[str, tuple[tuple[str, str, tuple[Any, ...]], ...]] = {
         ("airbnb_reviews", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM airbnb_reviews WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
     ),
     "bluesky": (
-        ("bluesky_profiles", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM bluesky_profiles WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
+        ("bluesky_profiles", "SELECT COUNT(*)::int AS count, MAX(probed_at) AS latest FROM bluesky_profiles WHERE probed_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
     ),
     "recon": (
         ("recon_targets", "SELECT COUNT(*)::int AS count, MAX(created_at) AS latest FROM recon_targets WHERE created_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
-        ("recon_observations", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM recon_observations WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
+        ("recon_observations", "SELECT COUNT(*)::int AS count, MAX(last_seen_at) AS latest FROM recon_observations WHERE last_seen_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
     ),
 }
 

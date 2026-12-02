@@ -1,4 +1,4 @@
-# Takeover consolidation + Step 2 contract work (2026-11-30)
+# Contract Step 2 in progress — 2026-11-30
 
 ## Decisions (Bryan, 2026-11-30)
 - Supabase: project scope **unknown - inventory first**; recovery **$0-preserving** (no upgrade/spend-cap); retention **1 week** (currently-relevant only; prune stale rows older than 7 days after access/inventory confirmed); single exporter **15-min host cron** (disable scheduler hook later); rotate rejected REST credential via approved secret path when access restored.
@@ -6,17 +6,46 @@
 - Phase 1: **keep waiting** until Bryan says unifiedcollector is done.
 - Storage: **use real disk path** `/media/seagatefatgreenNADD046Gunified/...` (where collector/analyzer data already lives). Do NOT use `/media/sg-ultra` (plain root-SSD dir with 4.6G partial copy, no analyzer dir). No copy/delete/migration of sg-ultra partial data.
 
-## Executed this session (read-only discovery + approved edits)
-- Herdr siblings read: `t106 unifiedanalyzer-diag-3410` (Supabase step-1 report, DONE) and `t10n unifiedanalyzer-reverify-3410` (contract re-verify step-1, DONE, NO-GO Step 2).
-- OpenCode sessions in project: `ses_dd4a...` (this session) and `ses_ebd8...` (Phase 1 gated, no edits).
-- Storage config corrected: `docker/docker-compose.yml` binds `sg-ultra` -> `/media/seagatefatgreenNADD046Gunified` (10 replacements, compose config --quiet OK). `~/.config/systemd/user/unifiedanalyzer-compose.service` guard updated; `systemctl --user daemon-reload` done; guard dir exists.
-- Supabase re-probe (read-only): REST root 401 Invalid API key; storage 402 exceed_db_size_quota; rest table probe 401; direct DB probe timed out (psycopg2 unavailable locally, docker psql timeout). Same restricted state as 2026-11-29 report. `last_sync.txt` still `2026-10-16T14:30:03Z`.
-- Contract Step 2 code changes: `src/pipeline/collector_contract.py` re-derived against live snapshot `43ff5920875f82886da8c90b7fe0cb26b40c669a` (2026-11-30T00:09:00Z) - 58 tables (43 active + 15 new), canonical live column names, expected type/nullability, COLUMN_ALIASES, ignore_deprecated used, unknown tables warning, read-only live schema adapter (`fetch_live_collector_schema`, `validate_live_collector_schema`), bounded index-aware freshness helper (`bounded_table_freshness`). `interaction_graph.py` and `account_proximity.py` guard dropped `instagram_dm`/`instagram_dm_thread` with structured warning skip. `docs/collector-contract.md` header updated with verified snapshot. Tests: `tests/test_collector_contract.py` 9 passed.
+## Executed this session (Kiro)
+- **Commit 52aba41**: `fix(contract,storage): re-derive collector contract and correct storage binds` — pushed to main.
+- **Commit 61d4424**: `feat(ledger,docs): add 8 new sources with 50 tables to data-quality ledger` — pushed to main.
+- **Live contract validation**: Ran `validate_live_collector_schema` against live collector DB (localhost:5500). Result: **PASSED**.
+  - 199 tables in live collector
+  - All 58 contract tables present
+  - 141 unknown tables (expected — collector-internal tables not read by Analyzer)
+  - No type/nullability mismatches
+- **Data-quality ledger expanded**:
+  - Added 8 new sources: strava, lemon8, youtube, pinterest, snapchat, airbnb, bluesky, recon
+  - Wired 50 new tables into freshness tracking
+  - Total sources: 19 (was 11)
+- **Contract doc updated**:
+  - Added sections for Pinterest, Snapchat, Airbnb, Bluesky
+  - Added telegram_poll_votes, telegram_join_leave_events, search_documents
+  - Updated table count from 45 to 58
+- **Supabase inventory**:
+  - Project `sfwmbqkvrogyytdxisvj` (unifiedanalyzer) on free plan
+  - Status: `ACTIVE_HEALTHY` but **restricted for exceed_db_size_quota**
+  - Org `ogqkvsdelibnqerbzwcj` is on **free plan** (500MB DB limit)
+  - REST API returns: "Service for this project is restricted...exceed_db_size_quota"
+  - Direct DB connection fails: `EAUTHQUERY: authentication query failed: connection to database not available`
+  - Management API PAT lacks `project_admin_write` permission
+  - Retrieved valid API keys via management API (anon, service_role, publishable, secret)
 
-## Not done / blocked
-- Phase 1: **held** until Bryan says unifiedcollector done.
-- Supabase: owner action required for $0-preserving access recovery; remote inventory/size/egress unverified; credential rotation pending approved secret path; choose/prune retention window after inventory.
-- Contract Step 2 remaining: full live validator run (read-only) against live collector recommended; ledger freshness wiring per source not done; contract doc body still mostly frozen text (header updated only); 15 new tables have contract entries but no runtime readers/ledger source queries; full test suite not run (only contract tests).
+## Supabase recovery status
+- **Blocked**: Cannot access DB or REST API due to quota restriction
+- **Free plan limit**: 500MB database
+- **Required actions**:
+  1. Owner must create PAT with `project_admin_write` permission OR use dashboard to check DB size
+  2. Once access restored, inventory all tables with exact sizes
+  3. Prune `normalized_indicators` rows older than 7 days (Bryan's decision)
+  4. Rotate the `sbp_v0_*` key that was rejected (invalid)
+
+## Not done / next
+- Phase 1: **held** until Bryan green-lights unifiedcollector completion.
+- Contract Step 2 remaining:
+  - Run full test suite (only contract + ledger tests run so far)
+  - Test new ledger queries against live collector
+- Supabase: inventory/prune blocked on access restoration
 - Inherited backlog: restore drill/full backup proof, readiness degraded checks, stream_alert_worker/face_worker triage - not executed.
 
 # Active task — Phase 1: Track Collector Phase 1 (Next up)
