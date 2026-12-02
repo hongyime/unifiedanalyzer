@@ -1,54 +1,42 @@
-# Contract Step 2 COMPLETE — Supabase blocked (org quota) — 2026-12-02
+# Supabase Direct DB Restored & Pruned — REST Org Quota Still Restricted — 2026-12-03
 
-**Handoff**: See `.agents/handoffs/2026-12-02-kiro-to-agy.md` for Agy continuation.
+**Handoff**: Resumed from `.agents/handoffs/2026-12-02-kiro-to-agy.md`.
 
-## Decisions (Bryan, 2026-11-30)
-- Supabase: project scope **unknown - inventory first**; recovery **$0-preserving** (no upgrade/spend-cap); retention **1 week** (currently-relevant only; prune stale rows older than 7 days after access/inventory confirmed); single exporter **15-min host cron** (disable scheduler hook later); rotate rejected REST credential via approved secret path when access restored.
+## Decisions (Bryan, 2026-11-30 / 2026-12-03)
+- Supabase: project scope **unknown - inventory first**; recovery **$0-preserving** (no upgrade/spend-cap); retention **1 week** on Supabase only (no local retention needed — confirmed 2026-12-03); single exporter **15-min host cron** (disable scheduler hook later); rotate rejected REST credential via approved secret path when access restored.
 - Contract Step 2: **proceed after fix list**; service display **source-based**; Strava unauth idle **quiet/noncritical** (preserve real errors/gaps); **all 15 new collector tables in Analyzer scope** (no freshness proof yet - flagged).
 - Phase 1: **keep waiting** until Bryan says unifiedcollector is done.
 - Storage: **use real disk path** `/media/seagatefatgreenNADD046Gunified/...` (where collector/analyzer data already lives). Do NOT use `/media/sg-ultra` (plain root-SSD dir with 4.6G partial copy, no analyzer dir). No copy/delete/migration of sg-ultra partial data.
 
-## Executed this session (Kiro)
-- **Commit 52aba41**: `fix(contract,storage): re-derive collector contract and correct storage binds` — pushed to main.
-- **Commit 61d4424**: `feat(ledger,docs): add 8 new sources with 50 tables to data-quality ledger` — pushed to main.
-- **Live contract validation**: Ran `validate_live_collector_schema` against live collector DB (localhost:5500). Result: **PASSED**.
-  - 199 tables in live collector
-  - All 58 contract tables present
-  - 141 unknown tables (expected — collector-internal tables not read by Analyzer)
-  - No type/nullability mismatches
-- **Data-quality ledger expanded**:
-  - Added 8 new sources: strava, lemon8, youtube, pinterest, snapchat, airbnb, bluesky, recon
-  - Wired 50 new tables into freshness tracking
-  - Total sources: 19 (was 11)
-- **Contract doc updated**:
-  - Added sections for Pinterest, Snapchat, Airbnb, Bluesky
-  - Added telegram_poll_votes, telegram_join_leave_events, search_documents
-  - Updated table count from 45 to 58
-- **Supabase inventory**:
-  - Project `sfwmbqkvrogyytdxisvj` (unifiedanalyzer) on free plan
-  - Status: `ACTIVE_HEALTHY` but **restricted for exceed_db_size_quota**
-  - Org `ogqkvsdelibnqerbzwcj` is on **free plan** (500MB DB limit)
-  - REST API returns: "Service for this project is restricted...exceed_db_size_quota"
-  - Direct DB connection fails: `EAUTHQUERY: authentication query failed: connection to database not available`
-  - Management API PAT lacks `project_admin_write` permission
-  - Retrieved valid API keys via management API (anon, service_role, publishable, secret)
-
-## Supabase recovery status
-- **Blocked**: Cannot access DB or REST API due to quota restriction
-- **Free plan limit**: 500MB database
-- **Required actions**:
-  1. Owner must create PAT with `project_admin_write` permission OR use dashboard to check DB size
-  2. Once access restored, inventory all tables with exact sizes
-  3. Prune `normalized_indicators` rows older than 7 days (Bryan's decision)
-  4. Rotate the `sbp_v0_*` key that was rejected (invalid)
+## Executed this session (Agy, 2026-12-03)
+- **Supabase PAT & API keys**:
+  - Verified Bryan-supplied PAT works against Supabase Management API and `/database/query` (`HTTP 200`/`201`); stored locally in `~/.config/supabase/pat.txt` (`0600`, not in repo).
+  - Synced live `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` from Management API into ignored `.env` (`SUPABASE_PUBLISHABLE_KEY` and `SUPABASE_SECRET_KEY` already matched).
+- **Supabase direct DB recovery & prune**:
+  - Confirmed direct Postgres (`aws-0-ap-southeast-1.pooler.supabase.com:5432`) restored at `2026-12-02 20:00:03 SGT`; 15-min host cron running cleanly (`status: ok`, `schema_ensured: true`).
+  - Verified pre-prune DB size: `39 MB` (`41,203,379` bytes; `public.normalized_indicators` `28 MB`, `32,266` rows, all `last_seen_at` in `2026-08-16..2026-09-29`).
+  - Pruned all `32,266` rows older than 7 days (`DELETE FROM public.normalized_indicators WHERE last_seen_at < NOW() - INTERVAL '7 days'`) and ran `VACUUM FULL public.normalized_indicators`.
+  - Verified post-prune DB size: **`11 MB`** (`11,622,067` bytes; `public.normalized_indicators` `32 kB`, `0` rows).
+  - Verified `docker exec unifiedanalyzer_scheduler python -m src.main supabase-export --limit 100 --write --json` succeeds (`status: ok`, `mode: postgres_direct`).
+- **REST API check**:
+  - With synced live keys, PostgREST still returns `HTTP 402` (`exceed_db_size_quota` at org `ogqkvsdelibnqerbzwcj` level; `sgcertwatch` is `INACTIVE`; waiting on ~14 Dec quota reset).
+- **Analyzer restart & retention-aware readiness fix**:
+  - Updated `src/api/routes/health.py` (`_supabase_export_health`) to track `exported_recent_count` within `SUPABASE_REMOTE_RETENTION_DAYS` (default `7`), and `src/api/routes/readiness.py` (`_supabase_populated_ok`) to check `remote_readback.row_count >= exported_recent_count` when reported (falling back to `exported_count` when absent in legacy payloads). Added unit tests in `tests/test_readiness_route.py` and `tests/test_health_backup.py`.
+  - Fixed invalid unquoted `DEFAULT {}` -> `DEFAULT '{}'` on `sentiment_results` (`nrc_emotions`, `sentiment_flags`, `method_versions`) in `src/db/schema.sql` so `python -m src.main schema` succeeds on fresh Postgres databases.
+  - Recreated `unifiedanalyzer_analyzer` (`docker compose -f docker/docker-compose.yml up -d --no-deps --force-recreate analyzer`).
+  - Live `GET /api/data-quality/ledger` returns all **19 sources** (`10 ok`, `6 quiet`, `3 gap` for `facebook`/`threads`/`exposure`).
+  - Live `GET /api/production/readiness` returns `supabase_populated: ok: True` (`exported_count: 32266`, `exported_recent_count: 0`, `remote_retention_days: 7`, `remote_readback.row_count: 0`); overall `status: degraded` on `collector_production_surfaces` (`critical`) and `data_quality_ledger` (`warning`).
+- **Tests**:
+  - Targeted host run (`test_readiness_route.py`, `test_readiness_fallback.py`, `test_health_backup.py`, `test_pure_functions_batch51.py`, `test_pure_functions_batch72.py`, `test_collector_contract.py`, `test_data_quality_ledger.py`, `test_indicator_export_pure.py`, `test_supabase_reconcile.py`, `test_supabase_export_deadline.py`): **188 passed**, 3 failed (`test_pure_functions_batch72` media import missing host `rapidfuzz`).
+  - Isolated Docker container (`unifiedanalyzer:latest` + ephemeral `pgvector:pg16`, schema applied via `python -m src.main schema`): **5,559 passed, 3 skipped, 25 failed** (16 DB integration tests needing Collector `.test-upstream` checkout + `facetracker` bootstrap, 2 missing `/app/docker` mount in `test_dashboard_build_contract.py`, and 5 pre-existing `identity_scorer`/`face_worker` assertion drifts). All readiness, health, contract, ledger, and Supabase tests passed.
 
 ## Not done / next
 - Phase 1: **held** until Bryan green-lights unifiedcollector completion.
-- Contract Step 2 remaining:
-  - Run full test suite (only contract + ledger tests run so far)
-  - Test new ledger queries against live collector
-- Supabase: inventory/prune blocked on access restoration
-- Inherited backlog: restore drill/full backup proof, readiness degraded checks, stream_alert_worker/face_worker triage - not executed.
+- Supabase REST API: re-test after ~14 Dec org quota reset (`exceed_db_size_quota` on PostgREST).
+- Inherited backlog: restore drill/full backup proof, readiness degraded checks, stream_alert_worker/face_worker triage, pre-existing `identity_scorer`/`face_worker` test drift - not executed.
+
+## Prior session summary (Kiro, 2026-12-02)
+- Commits `52aba41`, `61d4424`, `ab0c334` pushed to `main` (re-derived collector contract to 58 tables, expanded ledger to 19 sources / 50 new tables, fixed `bluesky_profiles` and `recon_observations` freshness columns). Live `validate_live_collector_schema` passed (199 tables, all 58 contract tables present).
 
 # Active task — Phase 1: Track Collector Phase 1 (Next up)
 Handoff: .agents/handoffs/2026-10-14-unifiedanalyzer-final-plan.md contains the complete Bryan-approved 10-phase plan and verified gap analysis.
