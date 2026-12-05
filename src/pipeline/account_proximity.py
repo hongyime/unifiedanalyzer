@@ -227,15 +227,6 @@ async def _discover_owner_accounts(
             p = _platform(row["platform"])
             owner_accounts[p].add(_account(row["owner_account"], p))
 
-        heartbeat_rows = await conn.fetch("""
-            SELECT DISTINCT platform, owner_account
-            FROM dm_hook_heartbeat
-            WHERE NULLIF(owner_account, '') IS NOT NULL
-        """)
-        for row in heartbeat_rows:
-            p = _platform(row["platform"])
-            owner_accounts[p].add(_account(row["owner_account"], p))
-
         beeper_rows = await conn.fetch("""
             SELECT DISTINCT network, participant_id, username, full_name
             FROM beeper_shadow_participants
@@ -352,31 +343,11 @@ async def _add_dm_contacts(acc: ProximityAccumulator, owner_accounts: dict[str, 
             """)
         else:
             logger.warning("account_proximity: skipped missing collector table: instagram_dm_thread")
-        tt_rows = await conn.fetch("""
-            SELECT owner_account, sender_uid, sender_secuid, count(*) AS messages, max(timestamp) AS last_seen
-            FROM tiktok_dm
-            WHERE (NULLIF(sender_uid, '') IS NOT NULL OR NULLIF(sender_secuid, '') IS NOT NULL)
-            GROUP BY owner_account, sender_uid, sender_secuid
-        """)
-        tt_thread_rows = await conn.fetch("""
-            SELECT owner_account, unnest(participants) AS participant, count(*) AS threads
-            FROM tiktok_dm_thread
-            WHERE participants IS NOT NULL
-            GROUP BY owner_account, participant
-        """)
 
     for row in ig_rows:
         acc.add("instagram", row["sender_id"] or row["sender_username"], row["owner_account"], 1, _reason("dm_contact", messages=row["messages"]))
     for row in ig_thread_rows:
         acc.add("instagram", row["participant"], row["owner_account"], 1, _reason("dm_thread_participant", threads=row["threads"]))
-
-    tiktok_owner = _default_owner(owner_accounts, "tiktok")
-    for row in tt_rows:
-        owner = row["owner_account"] or tiktok_owner
-        acc.add("tiktok", row["sender_uid"] or row["sender_secuid"], owner, 1, _reason("dm_contact", messages=row["messages"]))
-    for row in tt_thread_rows:
-        owner = row["owner_account"] or tiktok_owner
-        acc.add("tiktok", row["participant"], owner, 1, _reason("dm_thread_participant", threads=row["threads"]))
 
 
 async def _add_group_comembers(acc: ProximityAccumulator, owner_accounts: dict[str, set[str]]) -> None:

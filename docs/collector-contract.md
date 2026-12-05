@@ -24,7 +24,7 @@
 
 ## 2. Catalog of Analyzer-Read Collector Tables & Key Columns
 
-Analyzer reads the following 58 tables from the Collector PostgreSQL database:
+Analyzer reads the following 56 tables from the Collector PostgreSQL database:
 
 ### 2.1 Media, Ingestion & Browser
 | Table | Key Columns Read by Analyzer | Analyzer Consumer Module |
@@ -67,8 +67,6 @@ Analyzer reads the following 58 tables from the Collector PostgreSQL database:
 | `tiktok_posts` | `id, platform_post_id, profile_id, title, create_time` | `timeline_builder.py` |
 | `tiktok_profiles` | `id, platform_user_id, username, nickname, bio_description` | `entity_resolver.py`, `timeline_builder.py` |
 | `tiktok_comments` | `id, post_id, platform_comment_id, author_username, text, platform_created_at, parent_comment_id, reply_count` | `timeline_builder.py` |
-| `tiktok_dm` | `id, thread_id, sender_id, text, sent_at` | `timeline_builder.py` |
-| `tiktok_dm_thread` | `id, platform_thread_id, participants, last_message_at` | `timeline_builder.py` |
 
 ### 2.6 YouTube
 | Table | Key Columns Read by Analyzer | Analyzer Consumer Module |
