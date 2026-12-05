@@ -36,6 +36,7 @@ logger = logging.getLogger(__name__)
 def _collect_topical_similarity_pairs(
     entity_ids_sorted: list[str], n_events_map: dict[str, int], sims,
     dismissed: set[tuple[str, str]], threshold: float,
+    allowed: set[tuple[int, int]] | None = None,
 ) -> tuple[list[tuple], dict[str, int]]:
     """Build pairs in the same row-major order without scanning each score in Python."""
     import numpy as np
@@ -45,6 +46,8 @@ def _collect_topical_similarity_pairs(
         "below_threshold_skipped": 0,
         "dismissed_skipped": 0,
     }
+    if allowed is not None:
+        stats["top_k_skipped"] = 0
     new_signals: list[tuple] = []
     E = len(entity_ids_sorted)
     for i in range(E):
@@ -60,6 +63,9 @@ def _collect_topical_similarity_pairs(
         for rel in above.tolist():
             j = i + 1 + int(rel)
             b = entity_ids_sorted[j]
+            if allowed is not None and (i, j) not in allowed:
+                stats["top_k_skipped"] += 1
+                continue
             if (a, b) in dismissed:
                 stats["dismissed_skipped"] += 1
                 continue
@@ -84,6 +90,28 @@ def _collect_topical_similarity_pairs(
     return new_signals, stats
 
 
+def _top_k_pair_filter(sims, k: int) -> set[tuple[int, int]]:
+    """Index pairs (i<j) where j is among i's k most similar entities or vice
+    versa. Caps output at E*k pairs: at the 0.95 threshold e5-small centroids
+    produced ~1.4M pairs for ~7k entities (2026-12-06), far beyond the ~5k this
+    weak (0.15) signal was sized for."""
+    import numpy as np
+
+    E = sims.shape[0]
+    k = min(k, E - 1)
+    keep: set[tuple[int, int]] = set()
+    if k <= 0:
+        return keep
+    for i in range(E):
+        row = sims[i]
+        top = np.argpartition(-row, k)[:k] if k < E else np.arange(E)
+        for j in top.tolist():
+            if j == i:
+                continue
+            keep.add((i, j) if i < j else (j, i))
+    return keep
+
+
 async def emit_topical_similarity_signals() -> dict:
     """Emit topical_similarity identity_signals rows.
 
@@ -100,6 +128,8 @@ async def emit_topical_similarity_signals() -> dict:
     # (~5k), where this weak (0.15) corroborating signal is actually meaningful.
     threshold = float(os.getenv("TOPICAL_SIMILARITY_THRESHOLD", "0.95") or 0.95)
     max_events = int(os.getenv("TOPICAL_MAX_EVENTS_PER_ENTITY", "200") or 200)
+    # Keep only each entity's k nearest topical neighbours (0 disables).
+    max_pairs_per_entity = int(os.getenv("TOPICAL_MAX_PAIRS_PER_ENTITY", "3") or 0)
 
     stats = {
         "entities_scanned": 0,
@@ -112,13 +142,15 @@ async def emit_topical_similarity_signals() -> dict:
     analyzer = get_analyzer_pool()
     async with analyzer.acquire() as conn:
         # Cap per entity via a windowed row_number over the most recent K
-        # events. Postgres evaluates the CTE once, so this is a single scan
-        # of timeline_embeddings.
+        # events, then average in Postgres (pgvector avg(vector)). Pulling the
+        # raw per-event vectors into Python as text + float lists cost ~3 GB
+        # for ~190k rows and OOM-killed the 1.5 GB scheduler on every full
+        # resolution run (2026-12-03..05); centroids are E x 384 floats.
         rows = await conn.fetch(
             """
             WITH ranked AS (
-                SELECT te.entity_id::text AS entity_id,
-                       te.embedding::text AS emb,
+                SELECT te.entity_id,
+                       te.embedding,
                        row_number() OVER (
                            PARTITION BY te.entity_id ORDER BY te.occurred_at DESC
                        ) AS rn
@@ -130,7 +162,12 @@ async def emit_topical_similarity_signals() -> dict:
                 JOIN entities e ON e.id = te.entity_id
                 WHERE te.entity_id IS NOT NULL
             )
-            SELECT entity_id, emb FROM ranked WHERE rn <= $1
+            SELECT entity_id::text AS entity_id,
+                   count(*)::int AS n_events,
+                   avg(embedding)::text AS mean_emb
+            FROM ranked
+            WHERE rn <= $1
+            GROUP BY entity_id
             """,
             max_events,
         )
@@ -151,30 +188,29 @@ async def emit_topical_similarity_signals() -> dict:
         logger.info("topical_similarity: no timeline_embeddings yet, skipping")
         return stats
 
-    # Group embeddings by entity. pgvector's text form is '[f,f,...]'; parse
-    # it with json.loads (the format is JSON-array-compatible).
-    by_entity: dict[str, list[list[float]]] = {}
+    # pgvector's text form is '[f,f,...]' (JSON-array-compatible). The mean
+    # is computed in SQL; only re-normalisation happens here.
+    means: dict[str, "np.ndarray"] = {}
+    n_events_map: dict[str, int] = {}
     for r in rows:
         eid = r["entity_id"]
         try:
-            vec = json.loads(r["emb"])
+            vec = json.loads(r["mean_emb"])
         except (TypeError, json.JSONDecodeError):
             continue
-        by_entity.setdefault(eid, []).append(vec)
+        means[eid] = np.asarray(vec, dtype=np.float32)
+        n_events_map[eid] = int(r["n_events"])
 
-    stats["entities_scanned"] = len(by_entity)
-    if len(by_entity) < 2:
+    stats["entities_scanned"] = len(means)
+    if len(means) < 2:
         return stats
 
-    entity_ids_sorted = sorted(by_entity.keys())
-    n_events_map: dict[str, int] = {}
+    entity_ids_sorted = sorted(means.keys())
     centroids: list["np.ndarray"] = []
     for eid in entity_ids_sorted:
-        M = np.asarray(by_entity[eid], dtype=np.float32)
-        n_events_map[eid] = len(M)
+        centroid = means[eid]
         # Embeddings are already L2-normalized. Mean of unit vectors is not
         # itself unit-norm, so re-normalise the centroid before cosine math.
-        centroid = M.mean(axis=0)
         norm = float(np.linalg.norm(centroid))
         if norm < 1e-9:
             # Degenerate — antiparallel unit vectors cancel out. Skip.
@@ -188,8 +224,12 @@ async def emit_topical_similarity_signals() -> dict:
     sims = C @ C.T
     np.fill_diagonal(sims, -1.0)  # so max isn't self
 
+    allowed = (
+        _top_k_pair_filter(sims, max_pairs_per_entity)
+        if max_pairs_per_entity > 0 else None
+    )
     new_signals, pair_stats = _collect_topical_similarity_pairs(
-        entity_ids_sorted, n_events_map, sims, dismissed, threshold,
+        entity_ids_sorted, n_events_map, sims, dismissed, threshold, allowed,
     )
     stats.update(pair_stats)
 
