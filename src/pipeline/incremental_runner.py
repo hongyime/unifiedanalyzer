@@ -104,6 +104,22 @@ logger = logging.getLogger(__name__)
 _STALE_HEARTBEAT_MINUTES = int(os.getenv("STALE_RUN_HEARTBEAT_MINUTES", "30"))
 _HEARTBEAT_INTERVAL_SECONDS = 60
 _PHASE_TIMEOUT_SECONDS = int(os.getenv("PHASE_TIMEOUT_SECONDS", "600"))
+# Per-phase defaults above the global cap. timeline rebuilds every collector
+# source; at 600s it was cancelled mid-telegram every run and the sources after
+# it never built. Override any phase with PHASE_TIMEOUT_<NAME> (seconds).
+_PHASE_TIMEOUT_DEFAULTS = {"timeline": 3600}
+
+
+def _phase_timeout(name: str) -> int:
+    raw = os.getenv(f"PHASE_TIMEOUT_{name.upper()}")
+    if raw not in (None, ""):
+        try:
+            return int(raw)
+        except ValueError:
+            logger.warning("Ignoring non-integer PHASE_TIMEOUT_%s=%r", name.upper(), raw)
+    if _PHASE_TIMEOUT_SECONDS <= 0:
+        return 0
+    return max(_PHASE_TIMEOUT_SECONDS, _PHASE_TIMEOUT_DEFAULTS.get(name, 0))
 _RUN_CLAIM_LOCK_KEY = 0x55414E4152554E  # "UANARUN": serialize run creation.
 _COVERAGE_SOURCE_BUCKETS = ("by_source", "by_type", "by_platform")
 _PROCESSED_KEYS = (
@@ -805,8 +821,9 @@ async def _run_phase(run_id: str, run_type: str, name: str, fn, *, default=None)
     status, err = "ok", None
     result = default
     try:
-        if _PHASE_TIMEOUT_SECONDS > 0:
-            result = await asyncio.wait_for(_call_phase(fn), timeout=_PHASE_TIMEOUT_SECONDS)
+        timeout = _phase_timeout(name)
+        if timeout > 0:
+            result = await asyncio.wait_for(_call_phase(fn), timeout=timeout)
         else:
             result = await _call_phase(fn)
     except Exception as e:  # noqa: BLE001 — phases are intentionally non-fatal

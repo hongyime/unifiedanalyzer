@@ -1,6 +1,8 @@
 import json
 import asyncio
+import os
 import logging
+import time
 from datetime import datetime, timedelta, timezone
 
 from src.db.connection import get_analyzer_pool, get_collector_pool
@@ -9,6 +11,13 @@ logger = logging.getLogger(__name__)
 
 BATCH_SIZE = 5000
 SOURCE_QUERY_TIMEOUT_SECONDS = 1800
+# Wall-clock budget per source in one build. A full rescan of every source
+# exceeded the phase timeout, and the cancellation landed on telegram/REPLIED
+# every run, so every source after it (whatsapp, tiktok, youtube, lemon8,
+# threads, facebook, website, x) went unbuilt from late Sept to 2026-12-06.
+# Keyset pages run newest-first, so a truncated source still has its newest
+# rows written; the next source then gets its turn. 0 disables.
+SOURCE_BUDGET_SECONDS = int(os.getenv("TIMELINE_SOURCE_BUDGET_SECONDS", "300"))
 
 # Bogus-timestamp floor. Source records occasionally carry epoch-0 (1970) or
 # clock-error dates (e.g. GitHub commits with a misconfigured author clock dated
@@ -126,7 +135,7 @@ PLATFORM_QUERIES = [
             LEFT JOIN telegram_users target ON target.id = parent.sender_id
             WHERE m.reply_to_message_id IS NOT NULL
               AND m.platform_created_at IS NOT NULL {where_clause}
-            ORDER BY m.platform_created_at DESC
+            ORDER BY m.platform_created_at DESC NULLS LAST
         """,
         "time_col": "m.platform_created_at",
     },
@@ -144,7 +153,7 @@ PLATFORM_QUERIES = [
             FROM telegram_messages m
             LEFT JOIN telegram_users u ON m.sender_id = u.id
             WHERE m.platform_created_at IS NOT NULL {where_clause}
-            ORDER BY m.platform_created_at DESC
+            ORDER BY m.platform_created_at DESC NULLS LAST
         """,
         "time_col": "m.platform_created_at",
     },
@@ -164,7 +173,7 @@ PLATFORM_QUERIES = [
             LEFT JOIN telegram_users actor ON actor.id = m.sender_id
             WHERE (m.forward_from_chat_id IS NOT NULL OR m.forward_from_message_id IS NOT NULL)
               AND m.platform_created_at IS NOT NULL {where_clause}
-            ORDER BY m.platform_created_at DESC
+            ORDER BY m.platform_created_at DESC NULLS LAST
         """,
         "time_col": "m.platform_created_at",
     },
@@ -778,8 +787,20 @@ async def build_timeline(
                 unresolved_count = 0
                 invalid_time_count = 0
                 last_ts: datetime | None = None  # high-water mark for keyset
+                source_started = time.monotonic()
 
                 while True:
+                    if (
+                        SOURCE_BUDGET_SECONDS > 0
+                        and time.monotonic() - source_started > SOURCE_BUDGET_SECONDS
+                    ):
+                        logger.warning(
+                            "Timeline %s: stopped after %ds budget (%d rows this pass); "
+                            "newest rows are written, moving to next source",
+                            source_name, SOURCE_BUDGET_SECONDS, row_count,
+                        )
+                        stats.setdefault("budget_truncated", []).append(source_name)
+                        break
                     # Build page query: original query + keyset AND + LIMIT
                     base_query, base_params = _format_platform_query(pq, since)
                     # Strip trailing ORDER BY … — we re-add it with the limit
