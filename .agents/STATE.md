@@ -12,28 +12,51 @@ Bryan-approved 10-phase plan: `.agents/handoffs/2026-10-14-unifiedanalyzer-final
 - All new collector tables are in Analyzer scope.
 - Phase 1 green-lit 2026-12-06 ("full send"), Supabase excluded.
 
-## Done 2026-12-06
-- Full resolution had not completed since 2026-09-29. Since 12-03 every run was
-  OOM-killed (kernel memcg kill, scheduler cap 1.5 GB) right after
-  `content_embedding`, in `topical_similarity`: it pulled ~190k raw embeddings as
-  text + Python float lists. Centroids now via pgvector `avg()` in SQL (verified
-  identical to 2e-7 on the 40 largest entities); output capped to each entity's
-  top-3 neighbours (`TOPICAL_MAX_PAIRS_PER_ENTITY`, 0 = off) — the 0.95 threshold
-  alone gave 1.4M pairs. Dry run on live data: 13,078 signals, 304 MB peak, 70 s.
-- Collector dropped `tiktok_dm`, `tiktok_dm_thread`, `dm_hook_heartbeat` (collector
-  a15dfc3c). Removed from `account_proximity.py` (was raising UndefinedTable),
-  the contract and `docs/collector-contract.md` (now 56 tables). Live contract
-  validation: ok, 0 missing tables/columns.
-- Scheduler restarted 22:36 UTC with the fix.
+## Done 2026-12-06 (all pushed to main, scheduler src is bind-mounted)
+- `6c1766a` topical_similarity: centroids via pgvector `avg()` + top-3 pairs per
+  entity (`TOPICAL_MAX_PAIRS_PER_ENTITY`). It OOM-killed every full_resolution
+  since 12-03. First completed full_resolution since 2026-09-29: 12-06 00:49 UTC.
+- `5909c7d` dropped collector `tiktok_dm*` / `dm_hook_heartbeat` removed from
+  contract + account_proximity (contract now 56 tables, live validation ok).
+- `dcaf3da` timeline: the 600s phase cap cancelled the build inside
+  telegram/REPLIED every run, so whatsapp/tiktok/youtube/lemon8/threads/
+  facebook/website/x had no new events since late Sept. Telegram queries now
+  `DESC NULLS LAST` (index scan, 6s/page instead of a seq scan), per-source
+  budget `TIMELINE_SOURCE_BUDGET_SECONDS` (300), `PHASE_TIMEOUT_<NAME>`
+  overrides (timeline 3600). Verified: the 02:12 incremental built every source
+  in ~6 min.
+- `d5e15af` faces: drive kNN xref re-applies the unsafe-link purge (3 cluster
+  collisions -> 0, readiness face_identity_safety ok).
+- `b126e52` lexical_nlp: stop when a batch only repeats already-tried
+  candidates (2 orphan embeddings looped until the phase timeout).
+- `cc4a1b7` media: any-source analysis batches are shared round-robin by source
+  (website/search images used to fill every phash/exif/face batch; IG/FB/X/
+  TikTok/Pinterest/Snapchat media got none). `MEDIA_FAIR_WINDOW_DAYS` (7).
+- Phase 1 (split service names) verified: no legacy names; service list comes
+  from the collector source-matrix; ledger reports the split sources.
+
+## Verified live 2026-12-06 04:15 UTC
+- incremental f9d25981 completed 04:08 (first since 09-23); scheduler restarted
+  04:09 with every fix above loaded.
+- One-off phash/exif pass: rows for all 15 media sources incl. facebook,
+  instagram, pinterest, snapchat, tiktok, x.
+- Ledger: 14 ok (was 6). Not ok: whatsapp (QR unpaired), strava export_gap
+  (Supabase, after ~14 Dec); airbnb/bluesky/recon quiet.
+- Readiness: face_identity_safety re-cleared (2 collisions left by the
+  pre-restart run's old drive xref). Still failing, all external: supabase,
+  collector surfaces (whatsapp), browser hourly yield floor (collector side).
 
 ## Next
-1. Confirm a `full_resolution` row reaches `completed` (run takes ~2-3 h).
-2. Phase 1: wire collector tables added 12-04/05 (`strava_segment_efforts`, IG
-   tagged/story media, FB walk `is_person`, telegram locations, tiktok comments,
-   snapchat vault media) into contract + ledger; derived-evidence paths for
-   facebook, threads, tiktok, pinterest, snapchat, exposure (ledger: raw but no
-   analyzer evidence).
-3. Readiness criticals still failing: face identity collisions; collector surfaces.
-4. Pre-existing test drift (not from this work): `test_scorer_and_registry.py`
-   14 fail (registry drift), `test_pure_functions_batch65.py` 4 fail.
-5. ~14 Dec: re-test Supabase PostgREST.
+1. Next full_resolution (~12:49 UTC): confirm completed, face collisions stay 0
+   (drive xref now logs post_link_purge), lexical_nlp ends early.
+2. Collector tables added 12-04/05 not yet read by the analyzer:
+   `strava_segment_efforts`, IG tagged/story media, FB walk `is_person`,
+   telegram locations, snapchat vault media.
+3. Readiness criticals left: collector_production_surfaces (WhatsApp unpaired
+   — Bryan re-scans QR); supabase_populated (wait for ~14 Dec quota reset).
+4. Pre-existing test drift (not from this work): test_scorer_and_registry
+   registry drift (2), test_pure_functions_batch65 (4, host-only),
+   test_face_bridge_audit face_worker dedupe (1). Host python lacks
+   rapidfuzz; run suites in a throwaway `unifiedanalyzer:latest` container
+   with pytest installed to /tmp.
+5. ~14 Dec: re-test Supabase PostgREST. Do nothing on Supabase before then.
