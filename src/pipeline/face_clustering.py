@@ -742,6 +742,12 @@ async def propagate_drive_faces_via_knn() -> dict:
                 ON CONFLICT (entity_id, face_id) DO NOTHING
             """, new_links)
         stats["linked"] = len(new_links)
+        # Two drive faces in one cluster can win different entities here, and
+        # this runs after the clustering-time unsafe purge, so re-apply the
+        # gate: derived links in clusters that now map to >1 entity go. Left
+        # alone they tripped readiness face_identity_safety (2026-12-06).
+        purge = await purge_unsafe_entity_face_links()
+        stats["post_link_purge"] = purge
 
     stats["wall_s"] = round(time.monotonic() - _t, 1)
     logger.info("Drive-face kNN xref: %s", stats)
