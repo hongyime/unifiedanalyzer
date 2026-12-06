@@ -17,4 +17,5 @@ def test_async_media_fetch_uses_sql_limit_for_bounded_batches():
 
     assert "query_limit = max(remaining * 20, remaining + 100)" in text
     assert "LIMIT $3" in text
-    assert "LIMIT $2" in text
+    # any-source pairs are bounded per source and shared round-robin
+    assert "_fair_any_source_rows(conn, content_type, query_limit)" in text

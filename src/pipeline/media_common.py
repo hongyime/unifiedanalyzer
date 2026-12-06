@@ -148,6 +148,91 @@ def lookup_entity(lookup: dict[tuple[str, str], str], source: str, entity_id: st
     return lookup.get((source, entity_id.lower()))
 
 
+_FAIR_SOURCE_DISCOVERY_TTL_SECONDS = int(os.getenv("MEDIA_FAIR_SOURCE_TTL_SECONDS", "3600"))
+_fair_source_cache: dict = {"at": 0.0, "pairs": {}}
+_FAIR_WINDOW_DAYS = int(os.getenv("MEDIA_FAIR_WINDOW_DAYS", "7"))
+_FAIR_GROUP = object()
+
+
+async def _sources_by_content_type(conn) -> dict[str, list[str]]:
+    """Sources that collected each content type in the last 24h, cached.
+
+    Discovered from the last day only (~2s on idx_media_collected); a 30-day
+    DISTINCT was a 25s seq scan, and probing a source for a content type it
+    never writes walks its whole window (33s for website/photo).
+    """
+    import time as _time
+
+    now = _time.monotonic()
+    if _fair_source_cache["pairs"] and now - _fair_source_cache["at"] < _FAIR_SOURCE_DISCOVERY_TTL_SECONDS:
+        return _fair_source_cache["pairs"]
+    rows = await conn.fetch(
+        """
+        SELECT DISTINCT source, content_type FROM media_items
+        WHERE collected_at >= NOW() - INTERVAL '1 day'
+        """
+    )
+    pairs: dict[str, list[str]] = defaultdict(list)
+    for row in rows:
+        if row["source"] and row["content_type"]:
+            pairs[str(row["content_type"])].append(str(row["source"]))
+    result = {ct: sorted(srcs) for ct, srcs in pairs.items()}
+    _fair_source_cache.update(at=now, pairs=result)
+    return result
+
+
+async def _fair_any_source_rows(conn, content_types, per_source_limit: int) -> list:
+    """Newest rows of the given content types, interleaved round-robin by source.
+
+    A single global ``ORDER BY collected_at DESC`` let the highest-volume
+    source (website images, ~10k/day) fill every batch, so phash/exif/face
+    never reached instagram, facebook, x, tiktok, pinterest or snapchat media
+    (2026-12-06). Consecutive any-source entries of a priority list share one
+    round-robin, so an earlier content type cannot starve a later one. Each
+    per-source read is bounded to the last MEDIA_FAIR_WINDOW_DAYS so a sparse
+    type inside a huge source (telegram profile photos) stays an index walk
+    of days, not of the whole source (73s unbounded).
+    """
+    if isinstance(content_types, str):
+        content_types = [content_types]
+    by_type = await _sources_by_content_type(conn)
+    per_source: dict[str, list] = {}
+    for content_type in content_types:
+        for source in by_type.get(content_type, []):
+            rows = await conn.fetch(
+                """
+                SELECT id::text, source, entity_id, entity_name, content_type, file_path
+                FROM media_items
+                WHERE source = $1 AND content_type = $2
+                  AND collected_at >= NOW() - ($4::int * INTERVAL '1 day')
+                ORDER BY collected_at DESC
+                LIMIT $3
+                """,
+                source, content_type, per_source_limit, _FAIR_WINDOW_DAYS,
+            )
+            per_source.setdefault(source, []).extend(rows)
+    lists = [per_source[k] for k in sorted(per_source)]
+    merged: list = []
+    for i in range(max((len(rows) for rows in lists), default=0)):
+        for rows in lists:
+            if i < len(rows):
+                merged.append(rows[i])
+    return merged
+
+
+def _group_any_source_pairs(pairs):
+    """Merge consecutive (None, content_type) entries into one fair group."""
+    grouped: list[tuple] = []
+    for source, content_type in pairs:
+        if source is None and grouped and grouped[-1][0] is _FAIR_GROUP:
+            grouped[-1][1].append(content_type)
+        elif source is None:
+            grouped.append((_FAIR_GROUP, [content_type]))
+        else:
+            grouped.append((source, content_type))
+    return grouped
+
+
 async def fetch_unprocessed_media(
     source_content_pairs: list[tuple[str | None, str]],
     analysis_type: str,
@@ -164,8 +249,9 @@ async def fetch_unprocessed_media(
     collector = get_collector_pool()
 
     result: list[dict] = []
+    pairs = _group_any_source_pairs(source_content_pairs) if limit else list(source_content_pairs)
     async with collector.acquire() as conn:
-        for source, content_type in source_content_pairs:
+        for source, content_type in pairs:
             if limit and len(result) >= limit:
                 break
             remaining = max(limit - len(result), 1) if limit else None
@@ -173,7 +259,9 @@ async def fetch_unprocessed_media(
             # limit. Without this, busy production DBs scan/sort entire media
             # classes before Python filters already-analyzed rows.
             query_limit = max(remaining * 20, remaining + 100) if remaining else None
-            if source:
+            if source is _FAIR_GROUP:
+                rows = await _fair_any_source_rows(conn, content_type, query_limit)
+            elif source:
                 if query_limit:
                     rows = await conn.fetch("""
                         SELECT id::text, source, entity_id, entity_name, content_type, file_path
@@ -189,12 +277,7 @@ async def fetch_unprocessed_media(
                     """, source, content_type)
             else:
                 if query_limit:
-                    rows = await conn.fetch("""
-                        SELECT id::text, source, entity_id, entity_name, content_type, file_path
-                        FROM media_items WHERE content_type = $1
-                        ORDER BY collected_at DESC
-                        LIMIT $2
-                    """, content_type, query_limit)
+                    rows = await _fair_any_source_rows(conn, [content_type], query_limit)
                 else:
                     rows = await conn.fetch("""
                         SELECT id::text, source, entity_id, entity_name, content_type, file_path

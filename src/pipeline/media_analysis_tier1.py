@@ -204,10 +204,15 @@ _FACE_RECOGNIZER_MODEL = MODEL_DIR / "face_recognition_sface_2021dec.onnx"
 
 # Profile photos first (github/lemon8/telegram/instagram), then personal-comms
 # photos (telegram/whatsapp/beeper), then bulk image sources last.
+# Any-source entries are shared round-robin across sources (media_common).
+# The old per-source list used content types the collector no longer writes
+# for most platforms (instagram/lemon8 are "photo", not "image") and never
+# named facebook, x, tiktok, pinterest or snapchat, so their photos got no
+# face detection (2026-12-06).
 _FACE_CONTENT_TYPES_PRIORITY = [
     (None, "profile_photo"),
-    ("telegram", "photo"), ("whatsapp", "photo"), ("beeper", "image"),
-    ("lemon8", "image"), ("search", "image"), ("website", "image"),
+    (None, "photo"),
+    (None, "image"),
 ]
 _FACE_MAX_DIM = 1600
 # Cosine similarity between SFace embeddings. OpenCV's model docs cite ~0.363
