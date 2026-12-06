@@ -80,6 +80,11 @@ async def build_timeline_text_features(batch_size: int = 500, max_events: int | 
         "skipped_unchanged": 0,
     })
     remaining = max_events
+    # Candidates whose timeline_events row is gone (stale embeddings) never get
+    # a feature row, so the candidate query returns them on every batch. With
+    # 2 such orphans the loop ran ~2,500 no-op batches and hit the phase
+    # timeout each run (2026-12-06). Stop once a batch brings nothing new.
+    seen_event_ids: set[str] = set()
 
     while remaining > 0:
         this_batch = min(batch_size, remaining)
@@ -111,6 +116,13 @@ async def build_timeline_text_features(batch_size: int = 500, max_events: int | 
             break
 
         event_ids = [str(row["event_id"]) for row in candidate_rows]
+        if seen_event_ids.issuperset(event_ids):
+            logger.info(
+                "lexical_nlp: %d candidate(s) already tried this run (no timeline row); stopping",
+                len(event_ids),
+            )
+            break
+        seen_event_ids.update(event_ids)
         occurred_at = [row["occurred_at"] for row in candidate_rows]
         existing_fingerprints = [row.get("existing_source_fingerprint") for row in candidate_rows]
         already_featured = [bool(row.get("already_featured")) for row in candidate_rows]

@@ -167,3 +167,20 @@ def test_build_timeline_text_features_skips_unchanged_rows(monkeypatch):
     assert "FROM timeline_embeddings emb" in candidate_sql
     assert "JOIN timeline_events te" in detail_sql
     assert conn.executemany_calls == []
+
+
+def test_build_timeline_text_features_stops_on_repeated_orphan_candidates(monkeypatch):
+    # Embeddings whose timeline_events row is gone are returned as candidates
+    # on every batch; before 2026-12-06 that looped until the phase timeout.
+    orphan = _event(id="00000000-0000-0000-0000-0000000000aa")
+    conn = _Conn([
+        [_candidate(orphan)],
+        [],  # detail query: no timeline row
+        [_candidate(orphan)],  # same candidate again -> must stop here
+    ] + [[_candidate(orphan)], []] * 50)
+    monkeypatch.setattr(features, "get_analyzer_pool", lambda: _Pool(conn))
+
+    stats = asyncio.run(features.build_timeline_text_features(batch_size=10, max_events=5000))
+
+    assert stats["batches"] == 1
+    assert len(conn.fetch_calls) == 3
