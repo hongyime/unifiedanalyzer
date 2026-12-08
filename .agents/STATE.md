@@ -46,6 +46,19 @@ Bryan-approved 10-phase plan: `.agents/handoffs/2026-10-14-unifiedanalyzer-final
   pre-restart run's old drive xref). Still failing, all external: supabase,
   collector surfaces (whatsapp), browser hourly yield floor (collector side).
 
+## 2026-12-09 (Claude)
+- 12-06..08: 3 full + 7 incremental completed, but 9 runs died to OOM kills
+  (scheduler cap 1.5 GB), mostly in content_fingerprint and contact_extraction,
+  which loaded every telegram message (2.3M) into Python.
+- `8944065` content_fingerprint: linked account ids only (SQL ANY), newest 500
+  texts per account, 2000 chars. Dry run 217 MB, 2,787 entities.
+- `07adebd` contact_extraction: linked ids only, server-side cursor, scan while
+  streaming. Dry run 64 MB, identical signals.
+- Scheduler restarted 23:24 UTC with both; incremental f6573ea6 was stopped
+  for the deploy (marked failed). Next: confirm the next runs complete with 0
+  restarts; other pre-death steps seen once each: media_pdf_text,
+  media_video_frames.
+
 ## Next
 1. Next full_resolution (~12:49 UTC): confirm completed, face collisions stay 0
    (drive xref now logs post_link_purge), lexical_nlp ends early.
