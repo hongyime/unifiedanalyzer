@@ -109,6 +109,8 @@ _EXCLUDED_WEBSITE_DOMAINS = frozenset({
     "play.google.com", "forms.gle", "docs.google.com", "drive.google.com",
 })
 
+_CONTENT_PREFETCH = 2000
+
 # Content/post sources mirroring content_fingerprint.py's coverage
 # (excluding WhatsApp, handled separately below for @lid resolution).
 CONTENT_SOURCES = [
@@ -219,13 +221,38 @@ async def extract_contacts() -> dict:
             if digits.isdigit() and 9 <= len(digits) <= 15:
                 phone_to_entity[digits] = l["entity_id"]
 
-    # --- collect (source_platform, text) per entity from bios + content ---
-    entity_texts: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    # --- extract emails, phone numbers, links per entity while streaming ---
+    # Texts are scanned as rows stream in rather than held per entity, and
+    # content queries are filtered in SQL to account ids linked to an entity
+    # (unlinked rows were discarded anyway). Holding every telegram message
+    # (2.3M rows) in Python OOM-killed the 1.5 GB scheduler (2026-12-08).
+    email_to_entities: dict[str, set[str]] = defaultdict(set)
+    domain_to_entities: dict[str, set[str]] = defaultdict(set)
+    # eid -> set of (source_platform_of_text, target_platform, normalized_handle, target_eid)
+    entity_links_found: dict[str, set[tuple[str, str, str, str]]] = defaultdict(set)
+    # eid -> set of (source_platform_of_text, phone_digits, target_eid)
+    entity_phones_found: dict[str, set[tuple[str, str, str]]] = defaultdict(set)
+    scanned_entities: set[str] = set()
     # Bio-only text, kept separate for shared_website: post/video descriptions
     # are full of sponsor/affiliate/credit links shared across unrelated
     # creators (royalty-free music sites, gear affiliates, etc.), whereas a
     # profile bio linking to a personal site is a deliberate self-disclosure.
     entity_bio_texts: dict[str, list[str]] = defaultdict(list)
+
+    def _scan(eid: str, source_platform: str, text: str) -> None:
+        scanned_entities.add(eid)
+        if "unifiedcollector" in text.lower():
+            return  # collector setup/test artifact, not user content
+        for email in _extract_emails(text):
+            email_to_entities[email].add(eid)
+        for target_platform, handle in _extract_platform_links(text):
+            target_eid = platform_username_to_entity.get((target_platform, handle))
+            if target_eid and target_eid != eid:
+                entity_links_found[eid].add((source_platform, target_platform, handle, target_eid))
+        for phone in _extract_phone_numbers(text):
+            target_eid = phone_to_entity.get(phone)
+            if target_eid and target_eid != eid:
+                entity_phones_found[eid].add((source_platform, phone, target_eid))
 
     async with collector.acquire() as conn:
         # Bios (profile-level)
@@ -235,50 +262,34 @@ async def extract_contacts() -> dict:
                 for r in rows:
                     eid = pid_to_entity.get((source, str(r["pid"])))
                     if eid and r["bio"]:
-                        entity_texts[eid].append((source, r["bio"]))
+                        _scan(eid, source, r["bio"])
                         entity_bio_texts[eid].append(r["bio"])
             except Exception:
                 logger.debug("Contact extraction: skipping bio source %s", source, exc_info=True)
 
-        # Content/post text
+        # Content/post text, linked accounts only, streamed
         for source, _table, query in CONTENT_SOURCES:
+            pids = [pid for (src, pid) in pid_to_entity if src == source and pid]
+            if not pids:
+                continue
             try:
-                rows = await conn.fetch(query)
-                for r in rows:
-                    eid = pid_to_entity.get((source, str(r["pid"])))
-                    if eid and r["text"]:
-                        entity_texts[eid].append((source, r["text"]))
+                async with conn.transaction():
+                    async for r in conn.cursor(
+                        f"SELECT q.pid, q.text FROM ({query}) q WHERE q.pid = ANY($1::text[])",
+                        pids,
+                        prefetch=_CONTENT_PREFETCH,
+                    ):
+                        eid = pid_to_entity.get((source, str(r["pid"])))
+                        if eid and r["text"]:
+                            _scan(eid, source, r["text"])
             except Exception:
-                logger.debug("Contact extraction: skipping content source %s", source, exc_info=True)
+                logger.warning("Contact extraction: skipping content source %s", source, exc_info=True)
 
         # Note: WhatsApp chat messages are deliberately NOT scanned here.
         # Unlike bios/posts (content an entity publishes about themselves),
         # WhatsApp messages are private correspondence that routinely
         # contains OTHER people's contact info (shared contacts, forwarded
         # messages) — too noisy for "near-certain self-disclosure" signals.
-
-    # --- extract emails, phone numbers, links, and websites per entity ---
-    email_to_entities: dict[str, set[str]] = defaultdict(set)
-    domain_to_entities: dict[str, set[str]] = defaultdict(set)
-    # eid -> set of (source_platform_of_text, target_platform, normalized_handle, target_eid)
-    entity_links_found: dict[str, set[tuple[str, str, str, str]]] = defaultdict(set)
-    # eid -> set of (source_platform_of_text, phone_digits, target_eid)
-    entity_phones_found: dict[str, set[tuple[str, str, str]]] = defaultdict(set)
-
-    for eid, texts in entity_texts.items():
-        for source_platform, text in texts:
-            if "unifiedcollector" in text.lower():
-                continue  # collector setup/test artifact, not user content
-            for email in _extract_emails(text):
-                email_to_entities[email].add(eid)
-            for target_platform, handle in _extract_platform_links(text):
-                target_eid = platform_username_to_entity.get((target_platform, handle))
-                if target_eid and target_eid != eid:
-                    entity_links_found[eid].add((source_platform, target_platform, handle, target_eid))
-            for phone in _extract_phone_numbers(text):
-                target_eid = phone_to_entity.get(phone)
-                if target_eid and target_eid != eid:
-                    entity_phones_found[eid].add((source_platform, phone, target_eid))
 
     for eid, bios in entity_bio_texts.items():
         for bio in bios:
@@ -364,7 +375,7 @@ async def extract_contacts() -> dict:
             """, new_signals)
 
     stats = {
-        "entities_scanned": len(entity_texts),
+        "entities_scanned": len(scanned_entities),
         "email_match_signals": email_match_pairs,
         "cross_platform_link_signals": link_count,
         "phone_match_signals": phone_match_count,
