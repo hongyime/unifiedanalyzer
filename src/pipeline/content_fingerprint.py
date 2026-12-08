@@ -8,6 +8,7 @@ features, and detects entities with suspiciously similar writing patterns
 Sources: TikTok descriptions, YouTube descriptions, Telegram messages,
          WhatsApp messages, Lemon8 descriptions.
 """
+import os
 import re
 import json
 import logging
@@ -150,6 +151,13 @@ def _cosine_sim(a: dict, b: dict) -> float:
     return dot / (mag_a * mag_b)
 
 
+def _env_int(name: str, default: int) -> int:
+    try:
+        return int(os.getenv(name, str(default)) or default)
+    except ValueError:
+        return default
+
+
 async def fingerprint_content() -> dict:
     collector = get_collector_pool()
     analyzer = get_analyzer_pool()
@@ -177,89 +185,96 @@ async def fingerprint_content() -> dict:
         if eid and text and text.strip():
             entity_texts.setdefault(eid, []).append(text.strip())
 
+    # Each source is read only for accounts linked to an entity (unlinked rows
+    # were discarded anyway) and capped to the newest N texts per account,
+    # truncated. Loading every telegram message (2.3M rows) into Python
+    # OOM-killed the 1.5 GB scheduler in this phase (2026-12-08).
+    max_texts = _env_int("CONTENT_FINGERPRINT_MAX_TEXTS_PER_ENTITY", 500)
+    max_chars = _env_int("CONTENT_FINGERPRINT_MAX_CHARS", 2000)
+
+    def _linked(source: str) -> list[str]:
+        return [pid for (src, pid) in pid_to_entity if src == source and pid]
+
+    async def _load(conn, label: str, source: str, pid_expr: str, text_expr: str,
+                    from_sql: str, where_sql: str, time_expr: str, pids: list[str]):
+        if not pids:
+            return []
+        try:
+            return await conn.fetch(f"""
+                SELECT pid, text FROM (
+                    SELECT {pid_expr} AS pid, LEFT({text_expr}, $3) AS text,
+                           row_number() OVER (
+                               PARTITION BY {pid_expr} ORDER BY {time_expr} DESC NULLS LAST
+                           ) AS rn
+                    FROM {from_sql}
+                    WHERE {where_sql} AND {pid_expr} = ANY($1::text[])
+                ) x
+                WHERE rn <= $2
+            """, pids, max_texts, max_chars)
+        except Exception:
+            logger.warning("%s content load failed", label, exc_info=True)
+            return []
+
     async with collector.acquire() as conn:
-        # TikTok
-        try:
-            rows = await conn.fetch("""
-                SELECT tp.platform_user_id AS pid, p.description AS text
-                FROM tiktok_posts p
-                JOIN tiktok_profiles tp ON p.profile_id = tp.id
-                WHERE p.description IS NOT NULL AND p.description != ''
-            """)
-            for r in rows:
-                _add(pid_to_entity.get(("tiktok", r["pid"])), r["text"])
-        except Exception:
-            logger.debug("TikTok content load failed", exc_info=True)
+        for r in await _load(
+            conn, "TikTok", "tiktok", "tp.platform_user_id", "p.description",
+            "tiktok_posts p JOIN tiktok_profiles tp ON p.profile_id = tp.id",
+            "p.description IS NOT NULL AND p.description != ''", "p.create_time",
+            _linked("tiktok"),
+        ):
+            _add(pid_to_entity.get(("tiktok", r["pid"])), r["text"])
 
-        # YouTube
-        try:
-            rows = await conn.fetch("""
-                SELECT ch.platform_channel_id AS pid, v.description AS text
-                FROM youtube_videos v
-                JOIN youtube_channels ch ON v.channel_id = ch.id
-                WHERE v.description IS NOT NULL AND length(v.description) > 20
-            """)
-            for r in rows:
-                _add(pid_to_entity.get(("youtube", r["pid"])), r["text"])
-        except Exception:
-            logger.debug("YouTube content load failed", exc_info=True)
+        for r in await _load(
+            conn, "YouTube", "youtube", "ch.platform_channel_id", "v.description",
+            "youtube_videos v JOIN youtube_channels ch ON v.channel_id = ch.id",
+            "v.description IS NOT NULL AND length(v.description) > 20",
+            "v.platform_published_at", _linked("youtube"),
+        ):
+            _add(pid_to_entity.get(("youtube", r["pid"])), r["text"])
 
-        # Telegram
-        try:
-            rows = await conn.fetch("""
-                SELECT u.platform_user_id AS pid, m.text
-                FROM telegram_messages m
-                JOIN telegram_users u ON m.sender_id = u.id
-                WHERE m.text IS NOT NULL AND length(m.text) > 5
-            """)
-            for r in rows:
-                _add(pid_to_entity.get(("telegram", r["pid"])), r["text"])
-        except Exception:
-            logger.debug("Telegram content load failed", exc_info=True)
+        for r in await _load(
+            conn, "Telegram", "telegram", "u.platform_user_id", "m.text",
+            "telegram_messages m JOIN telegram_users u ON m.sender_id = u.id",
+            "m.text IS NOT NULL AND length(m.text) > 5", "m.platform_created_at",
+            _linked("telegram"),
+        ):
+            _add(pid_to_entity.get(("telegram", r["pid"])), r["text"])
 
-        # WhatsApp (resolve @lid via lid_map)
+        # WhatsApp: senders may be @lid ids; resolve via lid_map, and query
+        # both the linked phone jids and every lid that maps to one.
         try:
             lid_rows = await conn.fetch("SELECT lid, phone_jid FROM whatsapp_lid_map")
-            lid_map = {r["lid"]: r["phone_jid"] for r in lid_rows}
-            rows = await conn.fetch("""
-                SELECT u.platform_user_id AS raw_pid, m.text
-                FROM whatsapp_messages m
-                JOIN whatsapp_users u ON m.sender_id = u.id
-                WHERE m.text IS NOT NULL AND length(m.text) > 5
-                  AND m.from_me = false
-            """)
-            for r in rows:
-                raw_pid = r["raw_pid"] or ""
-                pid = lid_map.get(raw_pid, raw_pid) if "@lid" in raw_pid else raw_pid
-                _add(pid_to_entity.get(("whatsapp", pid)), r["text"])
         except Exception:
-            logger.debug("WhatsApp content load failed", exc_info=True)
+            logger.warning("WhatsApp lid map load failed", exc_info=True)
+            lid_rows = []
+        lid_map = {r["lid"]: r["phone_jid"] for r in lid_rows}
+        wa_linked = set(_linked("whatsapp"))
+        wa_raw = sorted(wa_linked | {lid for lid, jid in lid_map.items() if jid in wa_linked})
+        for r in await _load(
+            conn, "WhatsApp", "whatsapp", "u.platform_user_id", "m.text",
+            "whatsapp_messages m JOIN whatsapp_users u ON m.sender_id = u.id",
+            "m.text IS NOT NULL AND length(m.text) > 5 AND m.from_me = false",
+            "m.timestamp", wa_raw,
+        ):
+            raw_pid = r["pid"] or ""
+            pid = lid_map.get(raw_pid, raw_pid) if "@lid" in raw_pid else raw_pid
+            _add(pid_to_entity.get(("whatsapp", pid)), r["text"])
 
-        # Lemon8
-        try:
-            rows = await conn.fetch("""
-                SELECT lp.platform_user_id AS pid, p.description AS text
-                FROM lemon8_posts p
-                JOIN lemon8_profiles lp ON p.profile_id = lp.id
-                WHERE p.description IS NOT NULL AND p.description != ''
-            """)
-            for r in rows:
-                _add(pid_to_entity.get(("lemon8", r["pid"])), r["text"])
-        except Exception:
-            logger.debug("Lemon8 content load failed", exc_info=True)
+        for r in await _load(
+            conn, "Lemon8", "lemon8", "lp.platform_user_id", "p.description",
+            "lemon8_posts p JOIN lemon8_profiles lp ON p.profile_id = lp.id",
+            "p.description IS NOT NULL AND p.description != ''",
+            "p.platform_created_at", _linked("lemon8"),
+        ):
+            _add(pid_to_entity.get(("lemon8", r["pid"])), r["text"])
 
-        # Instagram (once posts flow in)
-        try:
-            rows = await conn.fetch("""
-                SELECT ip.platform_user_id AS pid, p.caption AS text
-                FROM instagram_posts p
-                JOIN instagram_profiles ip ON p.profile_id = ip.id
-                WHERE p.caption IS NOT NULL AND p.caption != ''
-            """)
-            for r in rows:
-                _add(pid_to_entity.get(("instagram", r["pid"])), r["text"])
-        except Exception:
-            logger.debug("Instagram content load failed", exc_info=True)
+        for r in await _load(
+            conn, "Instagram", "instagram", "ip.platform_user_id", "p.caption",
+            "instagram_posts p JOIN instagram_profiles ip ON p.profile_id = ip.id",
+            "p.caption IS NOT NULL AND p.caption != ''",
+            "p.platform_created_at", _linked("instagram"),
+        ):
+            _add(pid_to_entity.get(("instagram", r["pid"])), r["text"])
 
     # --- Compute fingerprints ---
     fingerprints: dict[str, dict] = {}
