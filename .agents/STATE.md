@@ -59,17 +59,49 @@ Bryan-approved 10-phase plan: `.agents/handoffs/2026-10-14-unifiedanalyzer-final
   restarts; other pre-death steps seen once each: media_pdf_text,
   media_video_frames.
 
+## 2026-12-09 quiet sources implemented (uncommitted in working tree)
+- Plan + triage: `.agents/handoffs/2026-12-09-analyzer-quiet-sources-plan.md`,
+  `.agents/handoffs/2026-12-09-quiet-sources-triage.md`.
+- Ledger: `_raw_stages` now executes per-source `RAW_SOURCE_QUERIES` with 10s
+  `SET LOCAL statement_timeout`, per-table timeout reporting, no double-count of
+  `media_items`/`browser_ingest_events`/`post_tables`. `tests/test_data_quality_ledger_raw_queries.py`.
+- Recon: random-UUID cursor replaced by `(first_seen_at,id)` keyset under new
+  `recon_bridge_keyset`; old `recon_bridge_since_id` ignored. Manual backfill drained
+  backlog to steady state; DB read-back: 9,005 Recon signals, 1,172 created today
+  at check time, 0 duplicate `source_record_id`s.
+- Facebook Pages: `is_person=false` filtered in `entity_resolver` and
+  `facebook_author_resolver`; scorer/face lookup ignore retracted links and
+  `metadata.retracted_at` signals. Reversible retraction applied to verified
+  Page-only artifacts: 91 entities/links, 1,916 signals; restore dry-run finds same
+  91/1,916. Entities not deleted.
+- Strava segments: timeline `segment_effort`, segment-start `location_evidence`,
+  `shared_segment` signals. Live manual run: 10,514 efforts scanned, 6,845 segment
+  location rows, 3 shared-segment signals.
+- Telegram locations: timeline metadata enrichment + sender `location_evidence`.
+  Manual run: 102 scanned/updated, 41 evidence rows (rest senders unresolved).
+- Airbnb: conservative unique normalized name/username host matching, review
+  timeline events, listing locations. Manual run: 244 hosts, 8 matched/created
+  links, 4,628 review events, 17 listing locations. Reviewers do not create entities.
+- Bluesky: profiles load through resolver (DID preferred), bios feed bio-mention,
+  DID/handle cache phase implemented. Cache-only manual run created 0 links/signals
+  before resolver loaded Bluesky; next scheduler run after restart must verify.
+- Instagram: `media_items.kind` already preserves tagged/story/highlight.
+  `tagged_in` tagger→tagged is not reconstructible from current data; no collector
+  edit made. Collector prompt is handed to Bryan for the collector agent.
+- Baseline test failures fixed. Full suite in disposable container:
+  `5566 passed, 59 skipped, 5 warnings in 125.71s (0:02:05)` (was 5,538 passed,
+  59 skipped, 5 failed).
+- Scheduler restart pending: an incremental run was still active at last check;
+  restart only when no run is active, then verify next run/RestartCount/ledger.
+
 ## Next
-1. Next full_resolution (~12:49 UTC): confirm completed, face collisions stay 0
-   (drive xref now logs post_link_purge), lexical_nlp ends early.
-2. Collector tables added 12-04/05 not yet read by the analyzer:
-   `strava_segment_efforts`, IG tagged/story media, FB walk `is_person`,
-   telegram locations, snapchat vault media.
-3. Readiness criticals left: collector_production_surfaces (WhatsApp unpaired
+1. Restart scheduler + analyzer only when no `analysis_runs` row is running;
+   confirm RestartCount, next incremental/full completes, ledger Airbnb/Bluesky/Recon
+   raw counts >0, Bluesky links/signals after resolver load.
+2. Confirm face collisions stay 0 (drive xref logs post_link_purge), lexical_nlp
+   ends early, and no new OOM in media_pdf_text/media_video_frames.
+3. Instagram `tagged_in`: collector agent implements explicit tagger→tagged payload
+   + backfill re-scrape; analyzer consumes only after contract exists.
+4. Readiness criticals left: collector_production_surfaces (WhatsApp unpaired
    — Bryan re-scans QR); supabase_populated (wait for ~14 Dec quota reset).
-4. Pre-existing test drift (not from this work): test_scorer_and_registry
-   registry drift (2), test_pure_functions_batch65 (4, host-only),
-   test_face_bridge_audit face_worker dedupe (1). Host python lacks
-   rapidfuzz; run suites in a throwaway `unifiedanalyzer:latest` container
-   with pytest installed to /tmp.
 5. ~14 Dec: re-test Supabase PostgREST. Do nothing on Supabase before then.
