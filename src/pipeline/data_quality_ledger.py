@@ -71,7 +71,7 @@ RAW_SOURCE_QUERIES: dict[str, tuple[tuple[str, str, tuple[Any, ...]], ...]] = {
         ("telegram_messages", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM telegram_messages WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
         ("telegram_users", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM telegram_users WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
         ("telegram_join_leave_events", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM telegram_join_leave_events WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
-        ("telegram_poll_votes", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM telegram_poll_votes WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
+        ("telegram_poll_votes", "SELECT COUNT(*)::int AS count, MAX(refreshed_at) AS latest FROM telegram_poll_votes WHERE refreshed_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
         ("telegram_message_locations", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM telegram_message_locations WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
         ("media_items", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM media_items WHERE source = $1 AND collected_at >= NOW() - ($2::int * INTERVAL '1 hour')", ("telegram",)),
     ),
@@ -86,7 +86,7 @@ RAW_SOURCE_QUERIES: dict[str, tuple[tuple[str, str, tuple[Any, ...]], ...]] = {
     ),
     "search": (
         ("search_results", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM search_results WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
-        ("search_documents", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM search_documents WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
+        ("search_documents", "SELECT COUNT(*)::int AS count, MAX(indexed_at) AS latest FROM search_documents WHERE indexed_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
     ),
     "github": (
         ("github_commits", "SELECT COUNT(*)::int AS count, MAX(collected_at) AS latest FROM github_commits WHERE collected_at >= NOW() - ($1::int * INTERVAL '1 hour')", ()),
@@ -157,7 +157,18 @@ def _iso(value: Any) -> str | None:
 
 
 def _max_dt(values: list[Any]) -> Any:
-    dates = [value for value in values if value is not None]
+    dates = []
+    for value in values:
+        if value is None:
+            continue
+        if isinstance(value, str):
+            try:
+                value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            except ValueError:
+                continue
+        if isinstance(value, datetime) and value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        dates.append(value)
     return max(dates) if dates else None
 
 
@@ -326,11 +337,7 @@ def _merge_signal(stage: dict[str, Any], table: str, count: int, latest: Any) ->
         "latest_age_seconds": _age_seconds(latest),
     })
     stage["count"] = int(stage.get("count") or 0) + int(count or 0)
-    latest_values = [
-        datetime.fromisoformat(str(stage["latest_at"]).replace("Z", "+00:00"))
-        if stage.get("latest_at") else None,
-        latest,
-    ]
+    latest_values = [stage.get("latest_at"), latest]
     latest_dt = _max_dt([value for value in latest_values if value is not None])
     stage["latest_at"] = _iso(latest_dt)
     stage["latest_age_seconds"] = _age_seconds(latest_dt)
