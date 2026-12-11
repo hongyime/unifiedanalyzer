@@ -111,7 +111,7 @@ _PHASE_TIMEOUT_SECONDS = int(os.getenv("PHASE_TIMEOUT_SECONDS", "600"))
 # Per-phase defaults above the global cap. timeline rebuilds every collector
 # source; at 600s it was cancelled mid-telegram every run and the sources after
 # it never built. Override any phase with PHASE_TIMEOUT_<NAME> (seconds).
-_PHASE_TIMEOUT_DEFAULTS = {"timeline": 3600}
+_PHASE_TIMEOUT_DEFAULTS = {"timeline": 3600, "media_pdf_images": 600}
 
 
 def _phase_timeout(name: str) -> int:

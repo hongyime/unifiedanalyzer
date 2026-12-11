@@ -16,6 +16,7 @@ import json
 import logging
 import os
 import concurrent.futures
+import time
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
@@ -66,6 +67,8 @@ MEDIA_EXIF_BATCH_SIZE = int(os.getenv("MEDIA_EXIF_BATCH_SIZE", "500"))
 MEDIA_PHASH_BATCH_SIZE = int(os.getenv("MEDIA_PHASH_BATCH_SIZE", "500"))
 MEDIA_PDF_TEXT_BATCH_SIZE = int(os.getenv("MEDIA_PDF_TEXT_BATCH_SIZE", "50"))
 MEDIA_PDF_IMAGE_BATCH_SIZE = int(os.getenv("MEDIA_PDF_IMAGE_BATCH_SIZE", "50"))
+MEDIA_PDF_MAX_PAGES_PER_RUN = int(os.getenv("MEDIA_PDF_MAX_PAGES_PER_RUN", "500"))
+MEDIA_PDF_MAX_IMAGES_PER_PDF = int(os.getenv("MEDIA_PDF_MAX_IMAGES_PER_PDF", "200"))
 
 
 def _drive_available() -> bool:
@@ -822,64 +825,155 @@ _pdf_write_pool = concurrent.futures.ThreadPoolExecutor(
 )
 
 
+def plan_pdf_pages(*, total_pages: int, resume_page: int, max_pages: int, max_images: int) -> tuple[int, int]:
+    """Inclusive (start_page, end_page) window for one bounded extraction pass."""
+    start = max(0, int(resume_page))
+    if total_pages <= 0:
+        return start, start - 1
+    end = min(total_pages - 1, start + max(0, int(max_pages)) - 1)
+    return start, max(start - 1, end)
+
+
+def _pdf_partial_state(marker: dict | None) -> tuple[int, int | None]:
+    if not isinstance(marker, dict):
+        return 0, None
+    try:
+        next_page = int(marker.get("next_page") or 0)
+    except (TypeError, ValueError):
+        next_page = 0
+    total_pages = marker.get("total_pages")
+    try:
+        total_pages = int(total_pages) if total_pages is not None else None
+    except (TypeError, ValueError):
+        total_pages = None
+    return max(0, next_page), total_pages
+
+
+def _extract_pdf_page_images(path: str, pdf_id: str, start_page: int, max_pages: int, max_images: int) -> dict:
+    """Blocking extraction run in a worker thread. Returns bounded page window + image payloads."""
+    doc = fitz.open(str(path))
+    try:
+        total_pages = len(doc)
+        first_page, last_page = plan_pdf_pages(
+            total_pages=total_pages,
+            resume_page=start_page,
+            max_pages=max_pages,
+            max_images=max_images,
+        )
+        images: list[dict] = []
+        pages_done = first_page - 1
+        for page_num in range(first_page, last_page + 1):
+            page = doc[page_num]
+            for idx, img_info in enumerate(page.get_images(full=True)):
+                if len(images) >= max_images:
+                    break
+                xref, width, height = img_info[0], img_info[2], img_info[3]
+                if width < _MIN_EMBEDDED_IMAGE_DIM or height < _MIN_EMBEDDED_IMAGE_DIM:
+                    continue
+                try:
+                    base = doc.extract_image(xref)
+                except Exception:
+                    continue
+                images.append({
+                    "page": page_num,
+                    "idx": idx,
+                    "width": width,
+                    "height": height,
+                    "ext": base.get("ext", "png"),
+                    "data": base["image"],
+                })
+            pages_done = page_num
+            if len(images) >= max_images:
+                break
+        next_page = pages_done + 1
+        complete = next_page >= total_pages
+        return {
+            "total_pages": total_pages,
+            "first_page": first_page,
+            "last_page": pages_done,
+            "next_page": next_page,
+            "complete": complete,
+            "images": images,
+        }
+    finally:
+        doc.close()
+
+
 async def extract_pdf_images(limit: int | None = None) -> dict:
-    stats = {"pdfs_processed": 0, "images_extracted": 0}
+    stats = {
+        "pdfs_processed": 0,
+        "images_extracted": 0,
+        "invalid_pdf_header": 0,
+        "partial_pdfs": 0,
+        "timed_out_pdfs": 0,
+        "slowest_pdf_seconds": 0.0,
+    }
     if not _drive_available():
         logger.warning("6C.2 PDF images: media drive unavailable, skipping")
         return {**stats, "skipped": "drive_unavailable"}
 
-    items = await fetch_unprocessed_media(_PDF_CONTENT_TYPES, "pdf_embedded_image", limit=limit)
+    max_pages = max(1, int(os.getenv("MEDIA_PDF_MAX_PAGES_PER_RUN", str(MEDIA_PDF_MAX_PAGES_PER_RUN))))
+    max_images = max(1, int(os.getenv("MEDIA_PDF_MAX_IMAGES_PER_PDF", str(MEDIA_PDF_MAX_IMAGES_PER_PDF))))
+    items = await fetch_unprocessed_media(_PDF_CONTENT_TYPES, "pdf_embedded_image", limit=limit, include_partial=True)
     marker_rows, image_rows = [], []
 
     for item in items:
+        pdf_started = time.monotonic()
         path = resolve_media_path(item["file_path"])
         if path is None:
             continue
         if not _looks_like_pdf(path):
-            stats["invalid_pdf_header"] = stats.get("invalid_pdf_header", 0) + 1
+            stats["invalid_pdf_header"] += 1
             marker_rows.append({
                 "media_item_id": item["id"], "source": item["source"],
                 "content_type": item["content_type"], "analysis_type": "pdf_embedded_image",
-                "result_json": {"image_count": 0, "skipped": "invalid_pdf_header"},
+                "result_json": {"image_count": 0, "skipped": "invalid_pdf_header", "complete": True},
                 "model_version": "pymupdf-v1",
             })
             continue
-        # (write-future, image_row) pairs — the row is recorded only once its file
-        # has actually landed, so DB rows never reference a missing file.
-        pending: list[tuple[concurrent.futures.Future, dict]] = []
+
+        resume_page = 0
+        prior_count = 0
+        prior_marker = item.get("partial_marker") if isinstance(item, dict) else None
+        if isinstance(prior_marker, dict):
+            resume_page, _prior_total = _pdf_partial_state(prior_marker)
+            try:
+                prior_count = int(prior_marker.get("image_count") or 0)
+            except (TypeError, ValueError):
+                prior_count = 0
+
         try:
-            doc = fitz.open(str(path))
-            for page_num in range(len(doc)):
-                page = doc[page_num]
-                for idx, img_info in enumerate(page.get_images(full=True)):
-                    xref, width, height = img_info[0], img_info[2], img_info[3]
-                    if width < _MIN_EMBEDDED_IMAGE_DIM or height < _MIN_EMBEDDED_IMAGE_DIM:
-                        continue
-                    try:
-                        base = doc.extract_image(xref)
-                    except Exception:
-                        continue
-                    ext = base.get("ext", "png")
-                    derived_path = PDF_IMAGE_DIR / f"{item['id']}_{page_num}_{idx}.{ext}"
-                    fut = _pdf_write_pool.submit(derived_path.write_bytes, base["image"])
-                    pending.append((fut, {
-                        "media_item_id": f"{item['id']}:pdf_img:{page_num}:{idx}",
-                        "parent_media_item_id": item["id"],
-                        "source": item["source"], "content_type": "image",
-                        "analysis_type": "pdf_image",
-                        "result_json": {
-                            "derived_path": str(derived_path), "page": page_num,
-                            "idx": idx, "width": width, "height": height,
-                        },
-                        "model_version": "pymupdf-v1",
-                    }))
-            doc.close()
+            extracted = await asyncio.to_thread(
+                _extract_pdf_page_images, str(path), str(item["id"]), resume_page, max_pages, max_images
+            )
         except Exception:
             logger.debug("PDF image extraction failed for %s", path, exc_info=True)
+            marker_rows.append({
+                "media_item_id": item["id"], "source": item["source"],
+                "content_type": item["content_type"], "analysis_type": "pdf_embedded_image",
+                "result_json": {"image_count": prior_count, "partial": True, "next_page": resume_page, "skipped": "extract_failed"},
+                "model_version": "pymupdf-v1",
+            })
+            continue
 
-        # Drain this PDF's writes before recording its marker. Only count images
-        # whose write succeeded.
-        count = 0
+        pending: list[tuple[concurrent.futures.Future, dict]] = []
+        write_started = time.monotonic()
+        for image in extracted["images"]:
+            derived_path = PDF_IMAGE_DIR / f"{item['id']}_{image['page']}_{image['idx']}.{image['ext']}"
+            fut = _pdf_write_pool.submit(derived_path.write_bytes, image["data"])
+            pending.append((fut, {
+                "media_item_id": f"{item['id']}:pdf_img:{image['page']}:{image['idx']}",
+                "parent_media_item_id": item["id"],
+                "source": item["source"], "content_type": "image",
+                "analysis_type": "pdf_image",
+                "result_json": {
+                    "derived_path": str(derived_path), "page": image["page"],
+                    "idx": image["idx"], "width": image["width"], "height": image["height"],
+                },
+                "model_version": "pymupdf-v1",
+            }))
+
+        count = prior_count
         for fut, row in pending:
             try:
                 fut.result()
@@ -889,15 +983,31 @@ async def extract_pdf_images(limit: int | None = None) -> dict:
             image_rows.append(row)
             count += 1
 
-        # Marker row on the PDF's own id — done-cursor for fetch_unprocessed_media.
-        # Per-image rows above (analysis_type='pdf_image') are what 6B/6D/6F pick up
-        # via fetch_unprocessed_derived.
+        complete = bool(extracted["complete"])
+        result_json: dict = {
+            "image_count": count,
+            "total_pages": extracted["total_pages"],
+            "first_page_this_pass": extracted["first_page"],
+            "last_page_this_pass": extracted["last_page"],
+            "complete": complete,
+        }
+        if not complete:
+            result_json["partial"] = True
+            result_json["next_page"] = extracted["next_page"]
+            stats["partial_pdfs"] += 1
         marker_rows.append({
             "media_item_id": item["id"], "source": item["source"],
             "content_type": item["content_type"], "analysis_type": "pdf_embedded_image",
-            "result_json": {"image_count": count}, "model_version": "pymupdf-v1",
+            "result_json": result_json,
+            "model_version": "pymupdf-v1",
         })
-        stats["images_extracted"] += count
+        stats["images_extracted"] += len(pending)
+        elapsed = time.monotonic() - pdf_started
+        stats["slowest_pdf_seconds"] = max(stats["slowest_pdf_seconds"], round(elapsed, 3))
+        logger.info(
+            "6C.2 PDF %s pages=%s images=%s complete=%s seconds=%.2f write_seconds=%.2f",
+            item["id"], extracted["total_pages"], len(pending), complete, elapsed, time.monotonic() - write_started,
+        )
 
     await upsert_media_analysis(image_rows)
     await upsert_media_analysis(marker_rows)

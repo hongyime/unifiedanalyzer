@@ -237,6 +237,7 @@ async def fetch_unprocessed_media(
     source_content_pairs: list[tuple[str | None, str]],
     analysis_type: str,
     limit: int | None = None,
+    include_partial: bool = False,
 ) -> list[dict]:
     """media_items (collector DB) not yet analyzed for analysis_type.
 
@@ -285,22 +286,37 @@ async def fetch_unprocessed_media(
                         ORDER BY collected_at DESC
                     """, content_type)
             candidate_ids = [r["id"] for r in rows]
+            partial_markers: dict[str, dict] = {}
             if candidate_ids:
                 async with analyzer.acquire() as analyzer_conn:
                     done_rows = await analyzer_conn.fetch(
-                        "SELECT media_item_id FROM media_analysis "
+                        "SELECT media_item_id, result_json FROM media_analysis "
                         "WHERE analysis_type = $1 AND parent_media_item_id IS NULL "
                         "AND media_item_id = ANY($2::text[])",
                         analysis_type,
                         candidate_ids,
                     )
-                done_ids = {r["media_item_id"] for r in done_rows}
+                done_ids = set()
+                for done_row in done_rows:
+                    marker = done_row.get("result_json") if hasattr(done_row, "get") else None
+                    if isinstance(marker, str):
+                        try:
+                            marker = json.loads(marker)
+                        except Exception:
+                            marker = {}
+                    if include_partial and isinstance(marker, dict) and marker.get("partial"):
+                        partial_markers[done_row["media_item_id"]] = marker
+                    else:
+                        done_ids.add(done_row["media_item_id"])
             else:
                 done_ids = set()
             for r in rows:
                 if r["id"] in done_ids:
                     continue
-                result.append(dict(r))
+                item = dict(r)
+                if r["id"] in partial_markers:
+                    item["partial_marker"] = partial_markers[r["id"]]
+                result.append(item)
                 if limit and len(result) >= limit:
                     break
     return result
