@@ -701,6 +701,21 @@ async def get_entity(entity_id: str):
 # ---------------------------------------------------------------------------
 
 
+@router.get("/entities/{entity_id}/profile")
+async def get_entity_profile(entity_id: str):
+    """Fused deterministic dossier: identity, faces, geography, behavior,
+    sentiment/language, relationships, evidence, and recent timeline items
+    with per-section provenance. Read-only; empty layers return explicit
+    empty sections rather than fabricated claims."""
+    entity_id = require_uuid(entity_id)
+    from src.pipeline.entity_profile import build_entity_profile
+
+    profile = await build_entity_profile(entity_id)
+    if profile is None:
+        raise HTTPException(404, "Entity not found")
+    return profile
+
+
 @router.get("/entities/{entity_id}/nl-summary")
 async def entity_nl_summary(
     entity_id: str,
