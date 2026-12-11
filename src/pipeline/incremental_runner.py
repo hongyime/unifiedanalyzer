@@ -33,6 +33,10 @@ from src.pipeline.content_fingerprint import fingerprint_content
 from src.pipeline.temporal_correlation import correlate_activity
 from src.pipeline.contact_extraction import extract_contacts
 from src.pipeline.route_similarity import analyze_route_similarity
+from src.pipeline.strava_segments import analyze_strava_segments
+from src.pipeline.telegram_locations import ingest_telegram_locations
+from src.pipeline.airbnb_ingest import ingest_airbnb
+from src.pipeline.bluesky_identity import ingest_bluesky_identity
 from src.pipeline.relationship_intelligence import refresh_relationship_intelligence
 from src.pipeline.media_analysis import (
     MEDIA_EXIF_BATCH_SIZE,
@@ -252,6 +256,10 @@ _PHASE_RESOURCE_CLASSES = {
     "temporal_correlation": "db",
     "contact_extraction": "cpu",
     "route_similarity": "collector_db",
+    "strava_segments": "collector_db",
+    "telegram_locations": "collector_db",
+    "airbnb_ingest": "collector_db",
+    "bluesky_identity": "collector_db",
     "relationship_intelligence": "db",
     "media_phash": "media_io",
     "media_exif": "media_io",
@@ -537,6 +545,10 @@ def _secondary_phases() -> list[tuple[str, object]]:
         ("temporal_correlation", correlate_activity),
         ("contact_extraction", extract_contacts),
         ("route_similarity", analyze_route_similarity),
+        ("strava_segments", analyze_strava_segments),
+        ("telegram_locations", ingest_telegram_locations),
+        ("airbnb_ingest", ingest_airbnb),
+        ("bluesky_identity", ingest_bluesky_identity),
         ("relationship_intelligence", refresh_relationship_intelligence),
         ("graph_analytics", compute_graph_analytics),
         ("media_pdf_text", lambda: analyze_media_pdf_text(limit=MEDIA_PDF_TEXT_BATCH_SIZE)),

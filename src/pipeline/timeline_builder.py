@@ -67,6 +67,33 @@ PLATFORM_QUERIES = [
         "time_col": "a.start_date",
     },
     {
+        "source": "strava",
+        "event_type": "segment_effort",
+        "query": """
+            SELECT e.platform_effort_id::text AS record_id,
+                   (a.start_date + make_interval(secs => COALESCE(e.start_index, 0))) AS occurred_at,
+                   LEFT(COALESCE(s.name, e.segment_name, 'Strava segment effort'), 200) AS title,
+                   e.platform_athlete_id::text AS entity_ref,
+                   ath.username AS entity_ref2,
+                   jsonb_strip_nulls(jsonb_build_object(
+                       'platform_segment_id', e.platform_segment_id,
+                       'platform_activity_id', e.platform_activity_id,
+                       'segment_name', COALESCE(s.name, e.segment_name),
+                       'elapsed_time_s', e.elapsed_time_s,
+                       'distance_m', e.distance_m,
+                       'start_latlng', s.start_latlng,
+                       'end_latlng', s.end_latlng
+                   )) AS metadata
+            FROM strava_segment_efforts e
+            JOIN strava_activities a ON a.platform_activity_id = e.platform_activity_id
+            LEFT JOIN strava_segments s ON s.platform_segment_id = e.platform_segment_id
+            LEFT JOIN strava_athletes ath ON ath.platform_athlete_id = e.platform_athlete_id
+            WHERE a.start_date IS NOT NULL {where_clause}
+            ORDER BY a.start_date DESC
+        """,
+        "time_col": "a.start_date",
+    },
+    {
         "source": "instagram",
         "event_type": "CONTENT_PUBLISHED",
         "query": """
@@ -149,7 +176,11 @@ PLATFORM_QUERIES = [
         "query": """
             SELECT m.platform_message_id AS record_id, m.platform_created_at AS occurred_at,
                    LEFT(m.text, 200) AS title,
-                   u.platform_user_id AS entity_ref, u.username AS entity_ref2
+                   u.platform_user_id AS entity_ref, u.username AS entity_ref2,
+                   jsonb_strip_nulls(jsonb_build_object(
+                       'platform_message_id', m.platform_message_id,
+                       'chat_id', m.chat_id::text
+                   )) AS metadata
             FROM telegram_messages m
             LEFT JOIN telegram_users u ON m.sender_id = u.id
             WHERE m.platform_created_at IS NOT NULL {where_clause}
