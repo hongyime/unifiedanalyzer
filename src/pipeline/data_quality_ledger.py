@@ -9,6 +9,8 @@ import os
 from datetime import datetime, timezone
 from typing import Any
 
+from src.pipeline.data_quality_raw_queries import fetch_raw_source_query_results
+
 
 DEFAULT_LEDGER_SOURCES = (
     "facebook",
@@ -203,29 +205,31 @@ async def _fetch_count_latest(conn, sql: str, *args: Any) -> dict[str, Any]:
     return {"count": int(row["count"] or 0), "latest": row["latest"]}
 
 
-async def _raw_source_stage(conn, source: str, available_tables: set[str]) -> dict[str, Any]:
-    lookback_hours = max(1, int(os.getenv("ANALYZER_DATA_QUALITY_LOOKBACK_HOURS", "24") or "24"))
-    signals: list[dict[str, Any]] = []
-    for table, sql, args in RAW_SOURCE_QUERIES.get(source, ()):
-        if table not in available_tables:
-            signals.append({"table": table, "available": False, "count": 0, "latest_at": None})
+async def _merge_raw_source_stage(
+    conn,
+    source: str,
+    available_tables: set[str],
+    stage: dict[str, Any],
+    lookback_hours: int,
+) -> None:
+    results = await fetch_raw_source_query_results(
+        conn,
+        source,
+        available_tables,
+        lookback_hours,
+        RAW_SOURCE_QUERIES,
+    )
+    for result in results:
+        if result.timed_out:
+            stage["signals"].append({
+                "table": result.table,
+                "available": True,
+                "count": 0,
+                "latest_at": None,
+                "timed_out": True,
+            })
             continue
-        row = await _fetch_count_latest(conn, sql, *args, lookback_hours)
-        signals.append({
-            "table": table,
-            "available": True,
-            "count": row["count"],
-            "latest_at": _iso(row["latest"]),
-            "latest_age_seconds": _age_seconds(row["latest"]),
-        })
-    latest = _max_dt([signal.get("latest_at") for signal in signals])
-    return {
-        "count": sum(int(signal.get("count") or 0) for signal in signals),
-        "latest_at": latest,
-        "latest_age_seconds": _age_seconds(latest),
-        "lookback_hours": lookback_hours,
-        "signals": signals,
-    }
+        _merge_signal(stage, result.table, result.count, result.latest)
 
 
 async def _analyzer_source_stage(conn, source: str, available_tables: set[str]) -> dict[str, Any]:
@@ -383,25 +387,8 @@ async def _raw_stages(
             if source in stages:
                 _merge_signal(stages[source], "browser_ingest_events", int(row["count"] or 0), row["latest"])
 
-    post_tables = {
-        "facebook": ("facebook_posts", "collected_at"),
-        "threads": ("threads_posts", "collected_at"),
-        "x": ("x_posts", "collected_at"),
-        "telegram": ("telegram_messages", "collected_at"),
-        "whatsapp": ("whatsapp_messages", "collected_at"),
-        "website": ("website_pages", "collected_at"),
-        "search": ("search_results", "collected_at"),
-        "exposure": ("exposure_findings", "collected_at"),
-    }
-    for source, (table, time_column) in post_tables.items():
-        if source not in stages or table not in available_tables:
-            continue
-        row = await _fetch_count_latest(
-            conn,
-            f"SELECT COUNT(*)::int AS count, MAX({time_column}) AS latest FROM {table} WHERE {time_column} >= NOW() - ($1::int * INTERVAL '1 hour')",
-            lookback_hours,
-        )
-        _merge_signal(stages[source], table, row["count"], row["latest"])
+    for source in sources:
+        await _merge_raw_source_stage(conn, source, available_tables, stages[source], lookback_hours)
 
     return stages
 

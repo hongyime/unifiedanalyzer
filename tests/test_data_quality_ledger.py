@@ -57,10 +57,24 @@ class _FutureAnalyzerConn(_AnalyzerConn):
         self.latest = datetime(2027, 1, 1, 1, 0, tzinfo=timezone.utc)
 
 
+class _Transaction:
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_args):
+        return False
+
+
 class _CollectorConn:
     def __init__(self, *, count=0):
         self.count = count
         self.latest = datetime(2026, 8, 21, 5, 0, tzinfo=timezone.utc)
+
+    async def execute(self, _sql, *_args):
+        return ""
+
+    def transaction(self):
+        return _Transaction()
 
     async def fetch(self, sql, *args):
         if "information_schema.tables" in sql:
