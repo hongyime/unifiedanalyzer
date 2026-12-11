@@ -197,6 +197,7 @@ function StatRow({ label, value, help }: { label: string; value: React.ReactNode
 }
 
 type TabKey =
+  | 'profile'
   | 'overview'
   | 'identity'
   | 'changes'
@@ -253,7 +254,7 @@ export default function EntityDetailPage() {
   const [timelineSource, setTimelineSource] = useState('')
   const [timelineType, setTimelineType] = useState('')
   const [timelineConfidence, setTimelineConfidence] = useState<TimelineConfidenceFilter>('all')
-  const [tab, setTab] = useState<TabKey>('overview')
+  const [tab, setTab] = useState<TabKey>('profile')
   const [loading, setLoading] = useState(true)
   const [behavior, setBehavior] = useState<BehaviorProfile | null>(null)
   const [intelligence, setIntelligence] = useState<IntelligenceReport | null>(null)
@@ -407,6 +408,14 @@ export default function EntityDetailPage() {
   }, [id])
   useEffect(() => { if (id) api.getEntityDecisions(id, 1).then((data) => setDecisionsTotal(data.total)).catch(() => setDecisionsTotal(0)) }, [id])
   useEffect(() => { if (id && tab === 'decisions') loadDecisions() }, [id, tab])
+
+  const [profile, setProfile] = useState<Awaited<ReturnType<typeof api.getEntityProfile>> | null>(null)
+  const [profileError, setProfileError] = useState('')
+  useEffect(() => {
+    if (!id || tab !== 'profile') return
+    setProfileError('')
+    api.getEntityProfile(id).then(setProfile).catch(() => setProfileError('Profile unavailable'))
+  }, [id, tab])
 
   useEffect(() => {
     if (!id || tab !== 'overview') return
@@ -744,6 +753,7 @@ export default function EntityDetailPage() {
   ]
 
   const tabs: { key: TabKey; label: string; badge?: string }[] = [
+    { key: 'profile', label: 'Profile' },
     { key: 'overview', label: 'Overview' },
     { key: 'identity', label: 'Identity' },
     { key: 'changes', label: 'Changes', badge: changelog && changelog.total_changes > 0 ? String(changelog.total_changes) : undefined },
@@ -877,6 +887,127 @@ export default function EntityDetailPage() {
           </Button>
         ))}
       </div>
+
+      {/* ── Fused profile ─────────────────────────────────────────── */}
+      {tab === 'profile' && (
+        <div className="space-y-4">
+          {profileError ? (
+            <Card title="Profile unavailable">
+              <EmptyState title="Profile could not be loaded" description="The fused profile service returned an error. Other tabs remain available." />
+            </Card>
+          ) : !profile ? (
+            <LoadingSpinner label="Loading profile…" />
+          ) : (
+            <>
+              <div className="grid gap-4 xl:grid-cols-3">
+                <Card title="Identity & accounts">
+                  <div className="space-y-2 text-sm">
+                    <div className="flex justify-between"><span className="text-text-muted">Tier</span><span>{entity.tier}</span></div>
+                    <div className="flex justify-between"><span className="text-text-muted">Confidence</span><ConfidencePill score={entity.confidence_score} /></div>
+                    <div className="flex justify-between"><span className="text-text-muted">Timezone</span><span>{entity.primary_timezone || '—'}</span></div>
+                    <div className="pt-2">
+                      <div className="mb-1 text-xs text-text-muted">Linked accounts ({profile.identity.count})</div>
+                      {profile.identity.data.links.length === 0 ? (
+                        <EmptyState title="No linked accounts" description="No platform links are recorded for this entity yet." />
+                      ) : profile.identity.data.links.map((link) => (
+                        <div key={String(link.id)} className="flex items-center justify-between gap-2 border-b border-border/60 py-1.5 last:border-0">
+                          <span className="min-w-0">
+                            <StatusBadge status={link.account_kind === 'page' ? 'warning' : 'idle'} label={link.account_kind === 'page' ? 'Page' : link.source} />{' '}
+                            <span className="truncate">{String(link.platform_username || link.platform_name || link.platform_id)}</span>
+                          </span>
+                          <span className="text-xs text-text-muted">{link.active ? '' : 'retracted · '}{Math.round(Number(link.confidence || 0) * 100)}%</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="mt-3 text-xs text-text-muted">Sources: {profile.identity.source_tables.join(', ')}</div>
+                </Card>
+
+                <Card title="Faces">
+                  {profile.faces.count === 0 ? (
+                    <EmptyState title="No linked faces" description="No face has been linked to this entity yet." />
+                  ) : (
+                    <div className="space-y-2 text-sm">
+                      <div className="flex justify-between"><span className="text-text-muted">Linked faces</span><span className="[font-variant-numeric:tabular-nums]">{profile.faces.count}</span></div>
+                      <div className="flex justify-between"><span className="text-text-muted">Clusters</span><span className="[font-variant-numeric:tabular-nums]">{profile.faces.data.cluster_ids.length}</span></div>
+                      <div className="flex justify-between"><span className="text-text-muted">Primary face</span><span className="[font-variant-numeric:tabular-nums]">{profile.faces.data.primary_face_id ?? '—'}</span></div>
+                    </div>
+                  )}
+                  <div className="mt-3 text-xs text-text-muted">Sources: {profile.faces.source_tables.join(', ')}</div>
+                </Card>
+
+                <Card title="Sentiment & language">
+                  {profile.sentiment_language.data.insufficient_data ? (
+                    <EmptyState title="Insufficient text data" description="No sentiment-scored texts are linked to this entity yet." />
+                  ) : (
+                    <div className="space-y-2 text-sm">
+                      <div className="flex justify-between"><span className="text-text-muted">Scored texts</span><span className="[font-variant-numeric:tabular-nums]">{profile.sentiment_language.data.sample_size}</span></div>
+                      {Object.entries(profile.sentiment_language.data.by_label).map(([label, n]) => (
+                        <div key={label} className="flex justify-between"><span className="text-text-muted">{label}</span><span className="[font-variant-numeric:tabular-nums]">{n}</span></div>
+                      ))}
+                      <div className="pt-1 text-xs text-text-muted">Languages: {Object.entries(profile.sentiment_language.data.languages).map(([code, n]) => `${code} (${n})`).join(', ') || '—'}</div>
+                    </div>
+                  )}
+                  <div className="mt-3 text-xs text-text-muted">Sources: {profile.sentiment_language.source_tables.join(', ')}</div>
+                </Card>
+              </div>
+
+              <div className="grid gap-4 xl:grid-cols-3">
+                <Card title="Geography">
+                  {profile.geography.count === 0 ? (
+                    <EmptyState title="No location evidence" description="No GPS, venue, route, or listing locations are recorded yet." />
+                  ) : (
+                    <div className="space-y-1.5 text-sm">
+                      {profile.geography.data.slice(0, 8).map((row, i) => (
+                        <div key={i} className="flex justify-between gap-2">
+                          <span className="truncate">{String(row.source || '')} · {String(row.evidence_type || '')}</span>
+                          <span className="text-xs text-text-muted">{String(row.label || row.occurred_at || '')}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <div className="mt-3 text-xs text-text-muted">Sources: {profile.geography.source_tables.join(', ')}</div>
+                </Card>
+
+                <Card title="Behavior">
+                  {profile.behavior.data === null ? (
+                    <EmptyState title="No behavior profile" description="Posting rhythm has not been computed for this entity yet." />
+                  ) : (
+                    <div className="space-y-1.5 text-sm">
+                      <div className="flex justify-between"><span className="text-text-muted">Events</span><span className="[font-variant-numeric:tabular-nums]">{String(profile.behavior.data.total_events ?? '—')}</span></div>
+                      <div className="flex justify-between"><span className="text-text-muted">Timezone</span><span>{String(profile.behavior.data.inferred_timezone || '—')}</span></div>
+                      <div className="flex justify-between"><span className="text-text-muted">Home</span><span className="truncate">{compactValue(profile.behavior.data.inferred_home)}</span></div>
+                    </div>
+                  )}
+                  <div className="mt-3 text-xs text-text-muted">Sources: {profile.behavior.source_tables.join(', ')}</div>
+                </Card>
+
+                <Card title="Relationships & evidence">
+                  <div className="space-y-1.5 text-sm">
+                    <div className="flex justify-between"><span className="text-text-muted">Relationships</span><span className="[font-variant-numeric:tabular-nums]">{profile.relationships.count}</span></div>
+                    <div className="flex justify-between"><span className="text-text-muted">Active signals</span><span className="[font-variant-numeric:tabular-nums]">{profile.evidence.count}</span></div>
+                    <div className="flex justify-between"><span className="text-text-muted">Recent events</span><span className="[font-variant-numeric:tabular-nums]">{profile.recent.count}</span></div>
+                  </div>
+                  <div className="mt-3 text-xs text-text-muted">
+                    Sources: {profile.relationships.source_tables.join(', ')}, {profile.evidence.source_tables.join(', ')}
+                  </div>
+                </Card>
+              </div>
+
+              <Card title="Provenance">
+                <div className="space-y-1 text-xs text-text-muted">
+                  {([profile.identity, profile.faces, profile.geography, profile.behavior, profile.sentiment_language, profile.relationships, profile.evidence, profile.recent] as const).map((section, i) => (
+                    <div key={i} className="flex flex-wrap justify-between gap-2">
+                      <span>{section.source_tables.join(', ')}</span>
+                      <span className="[font-variant-numeric:tabular-nums]">n={section.count}{section.computed_at ? ` · ${new Date(section.computed_at).toLocaleString()}` : ''}</span>
+                    </div>
+                  ))}
+                </div>
+              </Card>
+            </>
+          )}
+        </div>
+      )}
 
       {/* ── Overview ────────────────────────────────────────────────── */}
       {tab === 'overview' && (

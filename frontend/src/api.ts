@@ -115,6 +115,46 @@ export interface EntityDetail {
   enrichment?: OsintEnrichment | null
 }
 
+export interface ProfileSection<T = unknown> {
+  data: T
+  count: number
+  source_tables: string[]
+  computed_at: string | null
+}
+
+export interface EntityProfile {
+  entity_id: string
+  identity: ProfileSection<{
+    id: string
+    tier: string
+    canonical_name: string | null
+    confidence_score: number
+    signal_count: number
+    last_seen_at: string | null
+    primary_timezone: string | null
+    primary_face_id: number | null
+    metadata: Record<string, unknown>
+    links: Array<Record<string, unknown> & { source: string; account_kind: string; active: boolean }>
+  }>
+  faces: ProfileSection<{
+    primary_face_id: number | null
+    face_crop_url?: string | null
+    links: Array<Record<string, unknown>>
+    cluster_ids: number[]
+  }>
+  geography: ProfileSection<Array<Record<string, unknown>>>
+  behavior: ProfileSection<Record<string, unknown> | null>
+  sentiment_language: ProfileSection<{
+    by_label: Record<string, number>
+    sample_size: number
+    languages: Record<string, number>
+    insufficient_data: boolean
+  }>
+  relationships: ProfileSection<Array<Record<string, unknown>>>
+  evidence: ProfileSection<Array<Record<string, unknown>>>
+  recent: ProfileSection<Array<Record<string, unknown>>>
+}
+
 export interface WaDevice {
   phone_jid: string
   phone_number: string
@@ -1030,6 +1070,8 @@ export const api = {
   },
 
   getEntity: (id: string) => get<EntityDetail>(`/entities/${id}`),
+
+  getEntityProfile: (id: string) => get<EntityProfile>(`/entities/${id}/profile`),
 
   getEntityDecisions: (entityId: string, limit = 50) =>
     get<{ entity_id: string; decisions: DecisionHistoryEntry[]; total: number }>(
