@@ -58,6 +58,11 @@ FEATURE_ORDER = [
     # separate candidate entities for human review. Append-only.
     "username_exact", "real_name_fuzzy", "whatsapp_phone", "commit_email",
     "profile_photo_sha256",
+    "historical_username_match", "historical_phone_match",
+    "google_gaia_email_match", "maps_review_geo_cluster",
+    "bio_ngram_cluster", "threads_ig_username_pair",
+    "likely_synthetic_avatar_pair", "reverse_image_domain_match",
+    "avatar_public_reappearance", "shared_segment",
 ]
 
 # Context signals are useful to explain relationships and review candidates, but
@@ -71,6 +76,7 @@ DEPRECATED_NON_IDENTITY_FEATURES: frozenset[str] = frozenset({
     "topical_similarity",
     "social_face_link",
     "shared_life_context",
+    "avatar_public_reappearance",
 })
 ACTIVE_FEATURE_ORDER = [t for t in FEATURE_ORDER if t not in DEPRECATED_NON_IDENTITY_FEATURES]
 

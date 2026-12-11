@@ -63,7 +63,7 @@ _SCORING_SIGNALS: frozenset[str] = frozenset({
     "profile_photo_sha256",
     "email_match", "phone_match", "bio_mention", "cross_platform_link",
     "content_similarity", "shared_website",
-    "shared_route_origin", "group_cooccurrence", "media_gps_colocation",
+    "shared_route_origin", "shared_segment", "group_cooccurrence", "media_gps_colocation",
     "media_perceptual_match", "media_face_match", "media_device_match",
     "username_similar",
     # Axis-3 Change-3: cross-entity ArcFace kNN signal.
@@ -81,6 +81,11 @@ _SCORING_SIGNALS: frozenset[str] = frozenset({
     # in A's social circle" OR "B is A viewed via a friend's photo", the
     # former is common and does not imply same-person.
     "social_face_link",
+    "historical_username_match", "historical_phone_match",
+    "google_gaia_email_match", "maps_review_geo_cluster",
+    "bio_ngram_cluster", "threads_ig_username_pair",
+    "likely_synthetic_avatar_pair", "reverse_image_domain_match",
+    "avatar_public_reappearance",
 })
 
 _AUTO_POSITIVE_SOURCE = "auto_positive_v1"

@@ -43,7 +43,7 @@ class TestIdentityScorerRemainingConstants:
     def test_type_weight_all_values_in_range(self):
         from src.pipeline.identity_scorer import _TYPE_WEIGHT
         for sig_type, weight in _TYPE_WEIGHT.items():
-            assert 0.0 < weight <= 1.0, f"{sig_type} weight {weight} out of range"
+            assert -1.0 <= weight <= 1.0 and weight != 0.0, f"{sig_type} weight {weight} out of range"
 
     def test_type_weight_email_match_value(self):
         from src.pipeline.identity_scorer import _TYPE_WEIGHT

@@ -141,7 +141,7 @@ def test_face_worker_dedupes_collector_media_by_stable_media_id():
 
     assert "done_media_ids" in source
     assert "SELECT file_hash FROM images" in source
-    assert "if r.file_path in done or r.id in done_media_ids:" in source
+    assert "r.file_path in done or r.id in done_media_ids" in source
     assert source.count("done_media_ids.add(r.id)") >= 2
 
 

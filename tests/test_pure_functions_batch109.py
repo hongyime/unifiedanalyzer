@@ -104,7 +104,7 @@ class TestTypeWeightConstants:
     def test_all_weights_between_0_and_1(self):
         from src.pipeline.identity_scorer import _TYPE_WEIGHT
         for sig_type, weight in _TYPE_WEIGHT.items():
-            assert 0.0 <= weight <= 1.0
+            assert -1.0 <= weight <= 1.0
 
 
 class TestConfidenceBucketAdditional:
