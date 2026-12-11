@@ -177,27 +177,35 @@ async def run_threads_from_ig() -> dict:
 
             if result["exists"]:
                 summary["exists_true"] += 1
-                # Emit an identity_signals row: IG↔Threads username pair.
-                # Confidence 0.9 (URL exists, self-published pairing).
                 async with analyzer_pool.acquire() as conn:
-                    await conn.execute(
+                    entity_id = await conn.fetchval(
                         """
-                        INSERT INTO identity_signals (
-                            entity_id, signal_type,
-                            source_platform, source_table, source_column, source_record_id,
-                            target_platform, target_record_id,
-                            value, confidence
-                        ) VALUES (NULL, 'threads_ig_username_pair',
-                                  'instagram', 'instagram_profiles', 'username', $1,
-                                  'threads', $2,
-                                  $3, 0.9)
-                        ON CONFLICT DO NOTHING
+                        SELECT entity_id::text FROM entity_platform_links
+                        WHERE retracted_at IS NULL AND source = 'instagram' AND platform_id = $1
+                        LIMIT 1
                         """,
-                        row["platform_user_id"],
-                        username,
-                        json.dumps({"bio_preview": (result.get("bio") or "")[:120]}),
+                        str(row["platform_user_id"]),
                     )
-                summary["signals_emitted"] += 1
+                    if entity_id:
+                        await conn.execute(
+                            """
+                            INSERT INTO identity_signals (
+                                entity_id, signal_type,
+                                source_platform, source_table, source_column, source_record_id,
+                                target_platform, target_record_id,
+                                value, confidence
+                            ) VALUES ($1::uuid, 'threads_ig_username_pair',
+                                      'instagram', 'instagram_profiles', 'username', $2,
+                                      'threads', $3,
+                                      $4, 0.9)
+                            ON CONFLICT DO NOTHING
+                            """,
+                            str(entity_id),
+                            str(row["platform_user_id"]),
+                            username,
+                            json.dumps({"bio_preview": (result.get("bio") or "")[:120]}),
+                        )
+                        summary["signals_emitted"] += 1
             else:
                 summary["exists_false"] += 1
 

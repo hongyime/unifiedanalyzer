@@ -187,21 +187,43 @@ async def _emit_cluster_signals(collector, analyzer) -> dict:
         confidence = min(1.0, 0.4 + 0.1 * length + 0.05 * cluster_beyond_2)
 
         emitted_for_this_hash = 0
+        async with analyzer.acquire() as acon:
+            member_entities: dict[tuple[str, str], str] = {}
+            for member in members:
+                key = (str(member["platform"]), str(member["platform_uid"]))
+                if key in member_entities:
+                    continue
+                entity_id = await acon.fetchval(
+                    """
+                    SELECT entity_id::text FROM entity_platform_links
+                    WHERE retracted_at IS NULL AND source = $1 AND platform_id = $2
+                    LIMIT 1
+                    """,
+                    key[0],
+                    key[1],
+                )
+                if entity_id:
+                    member_entities[key] = str(entity_id)
+
         for a, b in itertools.combinations(members, 2):
             if emitted_for_this_hash >= _CLUSTER_MAX_PAIRS:
                 break
             # Skip same-platform-same-uid pairs (shouldn't exist due to PK, defensive)
             if a["platform"] == b["platform"] and a["platform_uid"] == b["platform_uid"]:
                 continue
+            entity_a = member_entities.get((str(a["platform"]), str(a["platform_uid"])))
+            entity_b = member_entities.get((str(b["platform"]), str(b["platform_uid"])))
+            if not entity_a or not entity_b or entity_a == entity_b:
+                continue
             signal_rows.append((
-                None,  # entity_id — analyzer resolves later
+                entity_a,
                 "bio_ngram_cluster",
                 a["platform"],
                 "bio_ngram_index",
                 "ngram_text",
                 a["platform_uid"],
                 b["platform"],
-                b["platform_uid"],
+                entity_b,
                 json.dumps({
                     "ngram": text[:200],
                     "ngram_length": length,

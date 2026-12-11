@@ -220,6 +220,19 @@ async def run_identity_history() -> dict:
     summary["scanned"] = len(changes)
 
     signal_rows: list[tuple] = []
+
+    async def _resolve(acon, platform: str, platform_id: str) -> str | None:
+        value = await acon.fetchval(
+            """
+            SELECT entity_id::text FROM entity_platform_links
+            WHERE retracted_at IS NULL AND source = $1 AND platform_id = $2
+            LIMIT 1
+            """,
+            platform,
+            platform_id,
+        )
+        return str(value) if value else None
+
     async with collector.acquire() as ccon:
         for ch in changes:
             field = (ch["field"] or "").lower()
@@ -230,16 +243,21 @@ async def run_identity_history() -> dict:
             if field in _USERNAME_FIELDS:
                 hits = await _match_username(ccon, old_v, exclude_platform=src_platform)
                 for target_platform, target_id in hits:
+                    async with analyzer.acquire() as acon:
+                        src_entity = await _resolve(acon, src_platform, str(src_pid))
+                        dst_entity = await _resolve(acon, target_platform, str(target_id))
+                    if not src_entity or not dst_entity or src_entity == dst_entity:
+                        continue
                     conf = _username_confidence((old_v or "").strip().lower())
                     signal_rows.append((
-                        None,  # entity_id — analyzer will resolve later
+                        src_entity,
                         "historical_username_match",
                         src_platform,
                         ch["source_table"],
                         "old_value",
                         src_pid,
                         target_platform,
-                        target_id,
+                        dst_entity,
                         json.dumps({"old_username": old_v, "new_username": ch["new_value"]}),
                         conf,
                     ))
@@ -248,15 +266,20 @@ async def run_identity_history() -> dict:
             elif field in _PHONE_FIELDS:
                 hits = await _match_phone(ccon, old_v, exclude_platform=src_platform)
                 for target_platform, target_id in hits:
+                    async with analyzer.acquire() as acon:
+                        src_entity = await _resolve(acon, src_platform, str(src_pid))
+                        dst_entity = await _resolve(acon, target_platform, str(target_id))
+                    if not src_entity or not dst_entity or src_entity == dst_entity:
+                        continue
                     signal_rows.append((
-                        None,
+                        src_entity,
                         "historical_phone_match",
                         src_platform,
                         ch["source_table"],
                         "old_value",
                         src_pid,
                         target_platform,
-                        target_id,
+                        dst_entity,
                         json.dumps({"old_phone_e164": old_v}),
                         1.0,
                     ))
