@@ -37,6 +37,7 @@ from src.pipeline.strava_segments import analyze_strava_segments
 from src.pipeline.telegram_locations import ingest_telegram_locations
 from src.pipeline.airbnb_ingest import ingest_airbnb
 from src.pipeline.bluesky_identity import ingest_bluesky_identity
+from src.pipeline.instagram_tagged_in import ingest_instagram_tagged_in
 from src.pipeline.relationship_intelligence import refresh_relationship_intelligence
 from src.pipeline.media_analysis import (
     MEDIA_EXIF_BATCH_SIZE,
@@ -260,6 +261,7 @@ _PHASE_RESOURCE_CLASSES = {
     "telegram_locations": "collector_db",
     "airbnb_ingest": "collector_db",
     "bluesky_identity": "collector_db",
+    "instagram_tagged_in": "collector_db",
     "relationship_intelligence": "db",
     "media_phash": "media_io",
     "media_exif": "media_io",
@@ -549,6 +551,7 @@ def _secondary_phases() -> list[tuple[str, object]]:
         ("telegram_locations", ingest_telegram_locations),
         ("airbnb_ingest", ingest_airbnb),
         ("bluesky_identity", ingest_bluesky_identity),
+        ("instagram_tagged_in", ingest_instagram_tagged_in),
         ("relationship_intelligence", refresh_relationship_intelligence),
         ("graph_analytics", compute_graph_analytics),
         ("media_pdf_text", lambda: analyze_media_pdf_text(limit=MEDIA_PDF_TEXT_BATCH_SIZE)),
