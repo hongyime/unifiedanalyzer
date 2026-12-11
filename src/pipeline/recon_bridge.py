@@ -39,8 +39,9 @@ import json
 import logging
 import re
 import sys
+from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any
-from uuid import UUID
 
 from src.db.connection import (
     close_pools,
@@ -69,10 +70,90 @@ _TYPE_MAP: dict[str, tuple[str, float]] = {
 # value being re-emitted. Never bridge these — they carry no new information.
 _ECHO_MODULES = {"SpiderFoot UI", "sfp__stor_stdout"}
 
+DOMAIN_OBSERVATION_TYPES = (
+    "INTERNET_NAME",
+    "Internet Name",
+    "Domain Name",
+    "Domain Name (Parent)",
+    "Internet Name - Unresolved",
+)
+_DOMAIN_TARGET_TYPES = {"domain"}
+_DOMAIN_VALUE_RE = re.compile(r"^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
+_IPV4_RE = re.compile(r"^\d{1,3}(?:\.\d{1,3}){3}$")
+
+
+def normalize_domain(value: Any) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip().lower()
+    if not text:
+        return None
+    if "://" in text:
+        text = text.split("://", 1)[1]
+    text = text.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
+    if "@" in text:
+        text = text.rsplit("@", 1)[1]
+    if text.startswith("["):
+        return None
+    host = text.split(":", 1)[0].strip().rstrip(".")
+    if host.startswith("www."):
+        host = host[4:]
+    if not host or "." not in host or _IPV4_RE.match(host) or ":" in host:
+        return None
+    if not _DOMAIN_VALUE_RE.match(host):
+        return None
+    return host
+
+
+async def resolve_domain_entity(analyzer_conn, domain: str | None) -> str | None:
+    normalized = normalize_domain(domain)
+    if normalized is None:
+        return None
+    rows = await analyzer_conn.fetch(
+        """
+        SELECT DISTINCT entity_id::text AS entity_id
+        FROM entity_platform_links
+        WHERE retracted_at IS NULL
+          AND (
+              lower(platform_username) = $1
+              OR lower(platform_name) = $1
+          )
+        LIMIT 2
+        """,
+        normalized,
+    )
+    return str(rows[0]["entity_id"]) if len(rows) == 1 else None
+
 # Extract URL from ACCOUNT_EXTERNAL_OWNED payloads that look like
 # "SiteName (Category: cat)\n<SFURL>https://...</SFURL>"
 _SFURL_RE = re.compile(r"<SFURL>([^<]+)</SFURL>")
-_CURSOR_KEY = "recon_bridge_since_id"
+_CURSOR_KEY = "recon_bridge_keyset"
+_ZERO_UUID = "00000000-0000-0000-0000-000000000000"
+_INITIAL_FIRST_SEEN_AT = datetime(2026, 11, 30, tzinfo=timezone.utc)
+
+
+@dataclass(frozen=True, slots=True)
+class ReconCursor:
+    first_seen_at: datetime
+    observation_id: str
+
+
+def _initial_cursor() -> ReconCursor:
+    return ReconCursor(_INITIAL_FIRST_SEEN_AT, _ZERO_UUID)
+
+
+def _cursor_payload(cursor: ReconCursor) -> dict[str, str]:
+    return {
+        "first_seen_at": cursor.first_seen_at.isoformat(),
+        "observation_id": cursor.observation_id,
+    }
+
+
+def _parse_datetime(value: datetime | str) -> datetime:
+    parsed = value if isinstance(value, datetime) else datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed
 
 
 def _extract_value(obs_type: str, raw_value: str) -> str:
@@ -84,14 +165,24 @@ def _extract_value(obs_type: str, raw_value: str) -> str:
     return (raw_value or "").strip()
 
 
-async def _load_cursor(analyzer_conn) -> str | None:
-    return await analyzer_conn.fetchval(
+async def _load_cursor(analyzer_conn) -> ReconCursor | None:
+    raw = await analyzer_conn.fetchval(
         "SELECT value FROM pipeline_state WHERE key = $1",
         _CURSOR_KEY,
     )
+    if raw is None:
+        return None
+    try:
+        payload = json.loads(raw)
+        first_seen_at = _parse_datetime(payload["first_seen_at"])
+        observation_id = str(payload["observation_id"])
+    except (json.JSONDecodeError, KeyError, TypeError, ValueError):
+        logger.warning("recon_bridge keyset cursor is invalid; restarting from initial cursor")
+        return None
+    return ReconCursor(first_seen_at, observation_id)
 
 
-async def _store_cursor(analyzer_conn, cursor: str) -> None:
+async def _store_cursor(analyzer_conn, cursor: ReconCursor) -> None:
     await analyzer_conn.execute(
         """
         INSERT INTO pipeline_state (key, value, updated_at)
@@ -100,24 +191,15 @@ async def _store_cursor(analyzer_conn, cursor: str) -> None:
         SET value = EXCLUDED.value, updated_at = NOW()
         """,
         _CURSOR_KEY,
-        cursor,
+        json.dumps(_cursor_payload(cursor)),
     )
 
 
-async def _cursor_exists(collector_conn, cursor: str) -> bool:
-    try:
-        valid_cursor = str(UUID(cursor))
-    except (AttributeError, TypeError, ValueError):
-        return False
-    return bool(
-        await collector_conn.fetchval(
-            "SELECT EXISTS (SELECT 1 FROM recon_observations WHERE id = $1::uuid)",
-            valid_cursor,
-        )
-    )
-
-
-async def _fetch_recon_rows(collector_conn, since_id: str | None, limit: int) -> list[dict[str, Any]]:
+async def _fetch_recon_rows(
+    collector_conn,
+    cursor: ReconCursor,
+    limit: int,
+) -> list[dict[str, Any]]:
     rows = await collector_conn.fetch(
         """
         SELECT ro.id::text        AS obs_id,
@@ -127,24 +209,37 @@ async def _fetch_recon_rows(collector_conn, since_id: str | None, limit: int) ->
                ro.value           AS value,
                ro.confidence      AS confidence,
                ro.raw_json        AS raw_json,
+               ro.first_seen_at   AS first_seen_at,
                rt.target_type     AS target_type,
                rt.target_value    AS target_value,
                rt.scope_json      AS scope_json
         FROM recon_observations ro
         JOIN recon_targets rt ON rt.id = ro.target_id
-        WHERE ($1::uuid IS NULL OR ro.id > $1::uuid)
-          AND rt.target_type = 'username'
-          AND ro.observation_type = ANY($2::text[])
-          AND ro.module <> ALL($3::text[])
-        ORDER BY ro.id
-        LIMIT $4
+        WHERE (ro.first_seen_at, ro.id) > ($1::timestamptz, $2::uuid)
+          AND (
+              (rt.target_type = 'username' AND ro.observation_type = ANY($3::text[]))
+              OR (rt.target_type = 'domain' AND ro.observation_type = ANY($6::text[]))
+          )
+          AND ro.module <> ALL($4::text[])
+        ORDER BY ro.first_seen_at, ro.id
+        LIMIT $5
         """,
-        since_id,
+        cursor.first_seen_at,
+        cursor.observation_id,
         list(_TYPE_MAP.keys()),
         list(_ECHO_MODULES),
         max(1, int(limit)),
+        list(DOMAIN_OBSERVATION_TYPES),
     )
     return [dict(r) for r in rows]
+
+
+def _row_cursor(row: dict[str, Any]) -> ReconCursor:
+    first_seen_at = row["first_seen_at"]
+    return ReconCursor(
+        _parse_datetime(first_seen_at if isinstance(first_seen_at, datetime) else str(first_seen_at)),
+        str(row["obs_id"]),
+    )
 
 
 async def _resolve_entity(analyzer_conn, target_value: str) -> str | None:
@@ -162,18 +257,20 @@ async def _resolve_entity(analyzer_conn, target_value: str) -> str | None:
     )
 
 
-async def _already_bridged(analyzer_conn, obs_id: str) -> bool:
-    return bool(
-        await analyzer_conn.fetchval(
-            """
-            SELECT 1 FROM identity_signals
-            WHERE source_table = 'recon_observations'
-              AND source_record_id = $1
-            LIMIT 1
-            """,
-            obs_id,
-        )
+async def _already_bridged(analyzer_conn, obs_ids: list[str]) -> set[str]:
+    unique_obs_ids = list(dict.fromkeys(obs_ids))
+    if not unique_obs_ids:
+        return set()
+    rows = await analyzer_conn.fetch(
+        """
+        SELECT source_record_id
+        FROM identity_signals
+        WHERE source_table = 'recon_observations'
+          AND source_record_id = ANY($1::text[])
+        """,
+        unique_obs_ids,
     )
+    return {str(row["source_record_id"]) for row in rows}
 
 
 async def _insert_signal(
@@ -208,7 +305,8 @@ async def bridge_recon_observations(
     *,
     dry_run: bool = True,
     limit: int = 500,
-    since_id: str | None = None,
+    since_first_seen_at: datetime | str | None = None,
+    since_observation_id: str | None = None,
 ) -> dict[str, Any]:
     """Bridge collector recon_observations into analyzer identity_signals.
 
@@ -217,16 +315,20 @@ async def bridge_recon_observations(
     """
     collector_pool = get_collector_pool()
     analyzer_pool = get_analyzer_pool()
-    explicit_since_id = since_id is not None
-    cursor = since_id
-    if not explicit_since_id:
+    explicit_since = since_first_seen_at is not None or since_observation_id is not None
+    if explicit_since and (since_first_seen_at is None or since_observation_id is None):
+        raise ValueError("since_first_seen_at and since_observation_id must be provided together")
+
+    if explicit_since:
+        cursor = ReconCursor(
+            _parse_datetime(since_first_seen_at),
+            str(since_observation_id),
+        )
+    else:
         async with analyzer_pool.acquire() as an_conn:
-            cursor = await _load_cursor(an_conn)
+            cursor = await _load_cursor(an_conn) or _initial_cursor()
 
     async with collector_pool.acquire() as coll_conn:
-        if not explicit_since_id and cursor is not None and not await _cursor_exists(coll_conn, cursor):
-            logger.warning("recon_bridge cursor %s is missing from collector; restarting from NULL", cursor)
-            cursor = None
         rows = await _fetch_recon_rows(coll_conn, cursor, limit)
 
     inserted = 0
@@ -238,24 +340,42 @@ async def bridge_recon_observations(
     samples: list[dict[str, Any]] = []
 
     async with analyzer_pool.acquire() as an_conn:
+        already_bridged_ids = await _already_bridged(an_conn, [str(row["obs_id"]) for row in rows])
+        inserted_this_batch: set[str] = set()
         for row in rows:
+            obs_id = str(row["obs_id"])
             obs_type = str(row.get("observation_type") or "")
             module = str(row.get("module") or "")
             if module in _ECHO_MODULES:
                 skipped_echo += 1
                 continue
-            mapping = _TYPE_MAP.get(obs_type)
-            if not mapping:
-                continue
-            signal_type, base_conf = mapping
-            entity_id = await _resolve_entity(an_conn, str(row["target_value"]))
-            if not entity_id:
-                orphaned += 1
-                continue
-            value = _extract_value(obs_type, str(row.get("value") or ""))
-            if not value:
-                continue
-            if await _already_bridged(an_conn, row["obs_id"]):
+            target_type = str(row.get("target_type") or "")
+            if target_type == "domain":
+                if obs_type not in DOMAIN_OBSERVATION_TYPES:
+                    continue
+                domain = normalize_domain(row.get("value")) or normalize_domain(row.get("target_value"))
+                if domain is None:
+                    continue
+                entity_id = await resolve_domain_entity(an_conn, domain)
+                if not entity_id:
+                    orphaned += 1
+                    continue
+                signal_type = "domain_lead"
+                base_conf = 0.3
+                value = domain
+            else:
+                mapping = _TYPE_MAP.get(obs_type)
+                if not mapping:
+                    continue
+                signal_type, base_conf = mapping
+                entity_id = await _resolve_entity(an_conn, str(row["target_value"]))
+                if not entity_id:
+                    orphaned += 1
+                    continue
+                value = _extract_value(obs_type, str(row.get("value") or ""))
+                if not value:
+                    continue
+            if obs_id in already_bridged_ids or obs_id in inserted_this_batch:
                 already += 1
                 continue
             per_type[signal_type] = per_type.get(signal_type, 0) + 1
@@ -270,6 +390,7 @@ async def bridge_recon_observations(
                     }
                 )
             if dry_run:
+                inserted_this_batch.add(obs_id)
                 continue
             obs_conf = float(row.get("confidence") or 0.0)
             confidence = max(min(base_conf, obs_conf) if obs_conf > 0 else base_conf, 0.0)
@@ -287,23 +408,21 @@ async def bridge_recon_observations(
                     signal_type=signal_type,
                     value=value,
                     confidence=confidence,
-                    obs_id=row["obs_id"],
+                    obs_id=obs_id,
                     metadata=metadata,
                 )
                 inserted += 1
+                inserted_this_batch.add(obs_id)
             except Exception as exc:  # noqa: BLE001
                 insert_failures += 1
                 logger.warning(
                     "recon_bridge insert failed for obs=%s target=%s: %s",
-                    row["obs_id"], row["target_value"], exc,
+                    obs_id, row["target_value"], exc,
                 )
 
-        # Rows arrive in ascending UUID order. Only checkpoint a fully
-        # successful write tick; failed inserts remain available for retry.
-        # Explicit --since-id runs are isolated and never alter saved state.
         if not dry_run and rows and insert_failures == 0:
-            cursor = rows[-1]["obs_id"]
-            if not explicit_since_id:
+            cursor = _row_cursor(rows[-1])
+            if not explicit_since:
                 await _store_cursor(an_conn, cursor)
 
     return {
@@ -315,7 +434,7 @@ async def bridge_recon_observations(
         "orphaned_no_entity": orphaned,
         "skipped_echo_modules": skipped_echo,
         "insert_failures": insert_failures,
-        "cursor": cursor,
+        "cursor": _cursor_payload(cursor),
         "by_signal_type": per_type,
         "samples": samples,
     }
@@ -331,7 +450,8 @@ async def _cli(args: argparse.Namespace) -> int:
         summary = await bridge_recon_observations(
             dry_run=args.dry_run,
             limit=args.limit,
-            since_id=args.since_id,
+            since_first_seen_at=args.since_first_seen_at,
+            since_observation_id=args.since_observation_id,
         )
     finally:
         await close_pools()
@@ -358,13 +478,16 @@ def main() -> None:
         help="Max observations to scan per run (default: 500). Bounded on purpose.",
     )
     parser.add_argument(
-        "--since-id",
+        "--since-first-seen-at",
         type=str,
         default=None,
-        help=(
-            "Only consider recon_observations.id > this UUID; overrides the saved "
-            "cursor for this run and does not update it."
-        ),
+        help="Keyset timestamp; requires --since-observation-id and does not update saved state.",
+    )
+    parser.add_argument(
+        "--since-observation-id",
+        type=str,
+        default=None,
+        help="Keyset UUID; requires --since-first-seen-at and does not update saved state.",
     )
     args = parser.parse_args()
     sys.exit(asyncio.run(_cli(args)))

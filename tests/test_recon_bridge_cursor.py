@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import json
+from datetime import datetime, timedelta, timezone
+
 import pytest
 
 from src.pipeline import recon_bridge
@@ -30,13 +33,17 @@ class _Connection:
         self.saved_cursor = cursor
         self.cursor_exists = cursor_exists
         self.fetch_since = "unset"
+        self.fetch_observation_id = "unset"
         self.cursor_checks = []
         self.state_reads = 0
         self.cursor_writes = []
 
     async def fetch(self, query, *args):
+        if "FROM identity_signals" in query:
+            return []
         assert "FROM recon_observations ro" in query
         self.fetch_since = args[0]
+        self.fetch_observation_id = args[1]
         return self.rows
 
     async def fetchval(self, query, *args):
@@ -58,7 +65,11 @@ class _Connection:
         self.saved_cursor = args[1]
 
 
-def _observation(obs_id: str) -> dict:
+def _dt(minutes: int = 0) -> datetime:
+    return datetime(2026, 12, 1, tzinfo=timezone.utc) + timedelta(minutes=minutes)
+
+
+def _observation(obs_id: str, first_seen_at: datetime | None = None) -> dict:
     return {
         "obs_id": obs_id,
         "target_id": "target-id",
@@ -70,86 +81,98 @@ def _observation(obs_id: str) -> dict:
         "target_type": "username",
         "target_value": "unlinked-user",
         "scope_json": None,
+        "first_seen_at": first_seen_at or _dt(),
     }
+
+
+def _uuid(last: int) -> str:
+    return f"00000000-0000-0000-0000-{last:012d}"
+
+
+def _stored(cursor: recon_bridge.ReconCursor) -> str:
+    return json.dumps(recon_bridge._cursor_payload(cursor))
 
 
 @pytest.mark.asyncio
 async def test_scheduler_style_tick_loads_and_advances_persisted_cursor(monkeypatch):
-    previous = "00000000-0000-0000-0000-000000000005"
-    last = "00000000-0000-0000-0000-000000000010"
-    collector = _Connection(rows=[_observation(last)])
-    analyzer = _Connection(cursor=previous)
+    previous = recon_bridge.ReconCursor(_dt(1), _uuid(5))
+    last = recon_bridge.ReconCursor(_dt(2), _uuid(10))
+    collector = _Connection(rows=[_observation(last.observation_id, last.first_seen_at)])
+    analyzer = _Connection(cursor=_stored(previous))
     monkeypatch.setattr(recon_bridge, "get_collector_pool", lambda: _Pool(collector))
     monkeypatch.setattr(recon_bridge, "get_analyzer_pool", lambda: _Pool(analyzer))
 
     summary = await recon_bridge.bridge_recon_observations(dry_run=False, limit=1000)
 
-    assert collector.fetch_since == previous
-    assert collector.cursor_checks == [previous]
-    assert analyzer.cursor_writes == [("recon_bridge_since_id", last)]
-    assert summary["cursor"] == last
+    assert collector.fetch_since == previous.first_seen_at
+    assert collector.fetch_observation_id == previous.observation_id
+    assert analyzer.cursor_writes == [(recon_bridge._CURSOR_KEY, _stored(last))]
+    assert summary["cursor"] == recon_bridge._cursor_payload(last)
     assert summary["orphaned_no_entity"] == 1
 
 
 @pytest.mark.asyncio
 async def test_missing_persisted_cursor_restarts_from_null(monkeypatch):
-    missing = "00000000-0000-0000-0000-000000000005"
-    last = "00000000-0000-0000-0000-000000000010"
-    collector = _Connection(rows=[_observation(last)], cursor_exists=False)
-    analyzer = _Connection(cursor=missing)
+    last = recon_bridge.ReconCursor(_dt(2), _uuid(10))
+    collector = _Connection(rows=[_observation(last.observation_id, last.first_seen_at)])
+    analyzer = _Connection(cursor=_uuid(5))
     monkeypatch.setattr(recon_bridge, "get_collector_pool", lambda: _Pool(collector))
     monkeypatch.setattr(recon_bridge, "get_analyzer_pool", lambda: _Pool(analyzer))
 
     summary = await recon_bridge.bridge_recon_observations(dry_run=False, limit=10)
 
-    assert collector.fetch_since is None
-    assert analyzer.cursor_writes == [("recon_bridge_since_id", last)]
-    assert summary["cursor"] == last
+    initial = recon_bridge._initial_cursor()
+    assert collector.fetch_since == initial.first_seen_at
+    assert collector.fetch_observation_id == initial.observation_id
+    assert analyzer.cursor_writes == [(recon_bridge._CURSOR_KEY, _stored(last))]
+    assert summary["cursor"] == recon_bridge._cursor_payload(last)
 
 
 @pytest.mark.asyncio
 async def test_empty_tick_keeps_saved_cursor(monkeypatch):
-    saved = "00000000-0000-0000-0000-000000000005"
+    saved = recon_bridge.ReconCursor(_dt(1), _uuid(5))
     collector = _Connection(cursor_exists=True)
-    analyzer = _Connection(cursor=saved)
+    analyzer = _Connection(cursor=_stored(saved))
     monkeypatch.setattr(recon_bridge, "get_collector_pool", lambda: _Pool(collector))
     monkeypatch.setattr(recon_bridge, "get_analyzer_pool", lambda: _Pool(analyzer))
 
     summary = await recon_bridge.bridge_recon_observations(dry_run=False, limit=10)
 
     assert summary["input_rows"] == 0
-    assert summary["cursor"] == saved
+    assert summary["cursor"] == recon_bridge._cursor_payload(saved)
     assert analyzer.cursor_writes == []
 
 
 @pytest.mark.asyncio
-async def test_explicit_since_id_is_ephemeral_and_overrides_saved_cursor(monkeypatch):
-    explicit = "00000000-0000-0000-0000-000000000007"
-    last = "00000000-0000-0000-0000-000000000010"
-    collector = _Connection(rows=[_observation(last)])
-    analyzer = _Connection(cursor="00000000-0000-0000-0000-000000000005")
+async def test_explicit_keyset_is_ephemeral_and_overrides_saved_cursor(monkeypatch):
+    explicit = recon_bridge.ReconCursor(_dt(3), _uuid(7))
+    last = recon_bridge.ReconCursor(_dt(4), _uuid(10))
+    collector = _Connection(rows=[_observation(last.observation_id, last.first_seen_at)])
+    analyzer = _Connection(cursor=_stored(recon_bridge.ReconCursor(_dt(1), _uuid(5))))
     monkeypatch.setattr(recon_bridge, "get_collector_pool", lambda: _Pool(collector))
     monkeypatch.setattr(recon_bridge, "get_analyzer_pool", lambda: _Pool(analyzer))
 
     summary = await recon_bridge.bridge_recon_observations(
         dry_run=False,
         limit=10,
-        since_id=explicit,
+        since_first_seen_at=explicit.first_seen_at,
+        since_observation_id=explicit.observation_id,
     )
 
-    assert collector.fetch_since == explicit
+    assert collector.fetch_since == explicit.first_seen_at
+    assert collector.fetch_observation_id == explicit.observation_id
     assert collector.cursor_checks == []
     assert analyzer.state_reads == 0
     assert analyzer.cursor_writes == []
-    assert summary["cursor"] == last
+    assert summary["cursor"] == recon_bridge._cursor_payload(last)
 
 
 @pytest.mark.asyncio
 async def test_failed_signal_insert_does_not_advance_cursor(monkeypatch):
-    saved = "00000000-0000-0000-0000-000000000005"
-    attempted = "00000000-0000-0000-0000-000000000010"
-    collector = _Connection(rows=[_observation(attempted)])
-    analyzer = _Connection(cursor=saved)
+    saved = recon_bridge.ReconCursor(_dt(1), _uuid(5))
+    attempted = recon_bridge.ReconCursor(_dt(2), _uuid(10))
+    collector = _Connection(rows=[_observation(attempted.observation_id, attempted.first_seen_at)])
+    analyzer = _Connection(cursor=_stored(saved))
     monkeypatch.setattr(recon_bridge, "get_collector_pool", lambda: _Pool(collector))
     monkeypatch.setattr(recon_bridge, "get_analyzer_pool", lambda: _Pool(analyzer))
     monkeypatch.setattr(recon_bridge, "_resolve_entity", _return_entity)
@@ -159,7 +182,7 @@ async def test_failed_signal_insert_does_not_advance_cursor(monkeypatch):
     summary = await recon_bridge.bridge_recon_observations(dry_run=False, limit=10)
 
     assert summary["insert_failures"] == 1
-    assert summary["cursor"] == saved
+    assert summary["cursor"] == recon_bridge._cursor_payload(saved)
     assert analyzer.cursor_writes == []
 
 
@@ -167,8 +190,8 @@ async def _return_entity(_conn, _target_value):
     return "entity-id"
 
 
-async def _not_bridged(_conn, _obs_id):
-    return False
+async def _not_bridged(_conn, _obs_ids):
+    return set()
 
 
 async def _fail_insert(*_args, **_kwargs):
