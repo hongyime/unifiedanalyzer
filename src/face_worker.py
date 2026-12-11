@@ -191,7 +191,7 @@ def _build_entity_lookup(analyzer_conn) -> dict:
     from sqlalchemy import text
     rows = analyzer_conn.execute(text(
         "SELECT entity_id::text AS eid, source, platform_id, platform_username "
-        "FROM entity_platform_links"
+        "FROM entity_platform_links WHERE retracted_at IS NULL"
     )).fetchall()
     lookup: dict = {}
     for r in rows:
@@ -278,7 +278,11 @@ def ingest_collector_media(limit: int = 50, tracked_only: bool = False) -> dict:
             rows = cconn.execute(
                 text(
                     "SELECT id::text AS id, source, entity_id, content_type, file_path "
-                    "FROM media_items WHERE content_type = ANY(:cts) AND file_path IS NOT NULL "
+                    "FROM media_items mi WHERE content_type = ANY(:cts) AND file_path IS NOT NULL "
+                    "AND NOT (mi.source = 'facebook' AND mi.kind = 'profile' AND EXISTS ("
+                    "SELECT 1 FROM facebook_profiles fp "
+                    "WHERE (fp.platform_user_id = mi.entity_id OR lower(fp.username) = lower(mi.entity_id)) "
+                    "AND fp.is_person IS FALSE)) "
                     "ORDER BY collected_at DESC "
                     "LIMIT :scan_window"
                 ),

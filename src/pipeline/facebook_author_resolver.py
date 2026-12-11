@@ -24,12 +24,14 @@ _FACEBOOK_AUTHORS_WITH_CONTENT_SQL = """
     SELECT DISTINCT
         p.author_username AS author_username,
         COALESCE(fp.platform_user_id, p.author_username) AS platform_id,
-        fp.display_name AS display_name
+        fp.display_name AS display_name,
+        COALESCE(fp.is_person, true) AS is_person
     FROM facebook_posts p
     LEFT JOIN facebook_profiles fp
       ON lower(fp.username) = lower(p.author_username)
     WHERE p.author_username IS NOT NULL
       AND p.author_username <> ''
+      AND COALESCE(fp.is_person, true)
 """
 
 
@@ -44,6 +46,7 @@ async def resolve_facebook_author_entities() -> dict:
         "entities_created": 0,
         "links_created": 0,
         "skipped_no_author": 0,
+        "pages_skipped": 0,
     }
 
     async with collector.acquire() as conn:
@@ -62,6 +65,9 @@ async def resolve_facebook_author_entities() -> dict:
     to_create: list[tuple[str, str, str, str]] = []
     seen: set[str] = set()
     for row in rows:
+        if row.get("is_person", True) is False:
+            stats["pages_skipped"] += 1
+            continue
         author = (row["author_username"] or "").strip()
         platform_id = (row["platform_id"] or author).strip()
         if not author or not platform_id:

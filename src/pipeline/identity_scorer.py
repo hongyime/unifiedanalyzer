@@ -48,6 +48,7 @@ _TYPE_WEIGHT = {
     "content_similarity": 0.30,
     "shared_website": 0.35,
     "shared_route_origin": 0.40,
+    "shared_segment": 0.45,
     "group_cooccurrence": 0.20,
     "media_gps_colocation": 0.40,
     "media_perceptual_match": 0.35,
@@ -224,12 +225,13 @@ async def compute_identity_scores() -> dict:
             SELECT entity_id::text, signal_type, target_platform, target_record_id, confidence
             FROM identity_signals
             WHERE signal_type = ANY($1::text[])
+              AND COALESCE(metadata->>'retracted_at', '') = ''
         """, list(_TYPE_WEIGHT.keys()))
 
         # entity_platform_links lookup for resolving bio_mention's
         # (target_platform, target_record_id) -> entity_id
         link_rows = await conn.fetch(
-            "SELECT entity_id::text, source, platform_id FROM entity_platform_links"
+            "SELECT entity_id::text, source, platform_id FROM entity_platform_links WHERE retracted_at IS NULL"
         )
         pid_to_entity: dict[tuple[str, str], str] = {
             (link["source"], link["platform_id"]): link["entity_id"] for link in link_rows

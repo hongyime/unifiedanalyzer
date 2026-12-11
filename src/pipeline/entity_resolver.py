@@ -233,6 +233,20 @@ async def load_platform_profiles() -> tuple[dict[str, list[PlatformProfile]], li
                 name=row["nickname"],
             ))
 
+        try:
+            for row in await conn.fetch(
+                "SELECT did, username, display_name, bio FROM bluesky_profiles "
+                "WHERE username IS NOT NULL AND username <> ''"
+            ):
+                profiles.append(PlatformProfile(
+                    source="bluesky",
+                    platform_id=row["did"] or row["username"],
+                    username=row["username"],
+                    name=row["display_name"],
+                ))
+        except Exception:
+            logger.debug("bluesky_profiles unavailable; skipping bluesky profile load", exc_info=True)
+
         # threads: a threads handle IS the same Meta account's instagram handle,
         # so keying threads authors by username lets them cluster with instagram
         # (guaranteed same-person). No numeric id -> platform_id = username.
@@ -268,15 +282,19 @@ async def load_platform_profiles() -> tuple[dict[str, list[PlatformProfile]], li
         try:
             fb_rows = await conn.fetch(
                 """
-                SELECT platform_user_id, username, display_name
+                SELECT platform_user_id, username, display_name,
+                       COALESCE(is_person, true) AS is_person
                 FROM facebook_profiles
                 WHERE platform_user_id IS NOT NULL AND platform_user_id <> ''
+                  AND COALESCE(is_person, true)
                 """
             )
         except Exception:
             logger.debug("facebook_profiles unavailable; skipping facebook profile load", exc_info=True)
             fb_rows = []
         for row in fb_rows:
+            if row["is_person"] is False:
+                continue
             profiles.append(PlatformProfile(
                 source="facebook", platform_id=row["platform_user_id"],
                 username=row["username"], name=row["display_name"],
@@ -309,7 +327,7 @@ async def load_platform_profiles() -> tuple[dict[str, list[PlatformProfile]], li
         # handle (like SYNC #30), everyone else on platform_user_id. Dedupes
         # harmlessly with the primary loaders via clustering + link upsert.
         _SU_SOURCES = {"instagram", "telegram", "youtube", "strava",
-                       "threads", "lemon8", "tiktok", "x"}
+                       "threads", "lemon8", "tiktok", "x", "bluesky"}
         for row in await conn.fetch(
             """
             SELECT platform, platform_user_id, username, display_name

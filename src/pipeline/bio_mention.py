@@ -29,6 +29,7 @@ BIO_SOURCES = [
     ("lemon8",    "SELECT platform_user_id AS pid, bio FROM lemon8_profiles WHERE bio IS NOT NULL AND bio != ''"),
     ("youtube",   "SELECT platform_channel_id AS pid, description AS bio FROM youtube_channels WHERE description IS NOT NULL AND description != ''"),
     ("whatsapp",  "SELECT platform_user_id AS pid, COALESCE(about, status) AS bio FROM whatsapp_users WHERE (about IS NOT NULL AND about != '') OR (status IS NOT NULL AND status != '')"),
+    ("bluesky",   "SELECT did AS pid, bio FROM bluesky_profiles WHERE bio IS NOT NULL AND bio != ''"),
 ]
 
 SOURCE_TABLE = {
@@ -39,6 +40,7 @@ SOURCE_TABLE = {
     "lemon8": "lemon8_profiles",
     "youtube": "youtube_channels",
     "whatsapp": "whatsapp_users",
+    "bluesky": "bluesky_profiles",
 }
 
 
@@ -104,7 +106,7 @@ async def detect_bio_mentions() -> dict:
 
     async with analyzer.acquire() as conn:
         links = await conn.fetch(
-            "SELECT entity_id::text, source, platform_id, platform_username FROM entity_platform_links"
+            "SELECT entity_id::text, source, platform_id, platform_username FROM entity_platform_links WHERE retracted_at IS NULL"
         )
         for lnk in links:
             eid = lnk["entity_id"]
