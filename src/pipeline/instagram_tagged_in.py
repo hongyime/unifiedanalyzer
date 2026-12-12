@@ -173,6 +173,52 @@ async def _upsert_relationships(conn, rel_rows: list[tuple]) -> None:
             )
 
 
+async def seed_pending_from_history(limit: int = 10000) -> dict:
+    """One-time backfill: park already-forward-scanned unresolved rows for retry."""
+    collector = get_collector_pool()
+    analyzer = get_analyzer_pool()
+    async with analyzer.acquire() as conn:
+        await conn.execute(_PENDING_DDL)
+        cursor = await conn.fetchval("SELECT value FROM pipeline_state WHERE key = $1", _CURSOR_KEY)
+    async with collector.acquire() as conn:
+        rows = [dict(r) for r in await conn.fetch(
+            """
+            SELECT id::text AS row_id, tagged_username, tagged_user_id,
+                   tagger_username, tagger_user_id, platform_post_id,
+                   shortcode, source_url, collected_at
+            FROM instagram_tagged_in
+            WHERE ($1::uuid IS NULL OR id <= $1::uuid)
+            ORDER BY id
+            LIMIT $2
+            """,
+            cursor,
+            max(1, int(limit)),
+        )]
+    async with analyzer.acquire() as conn:
+        entity_by_id = await _resolve_rows(conn, rows)
+        _resolved, pending = partition_tagged_rows(rows, entity_by_id)
+        inserted = 0
+        for row in pending:
+            result = await conn.execute(
+                f"""
+                INSERT INTO {_PENDING_TABLE}
+                    (collector_row_id, tagged_username, tagged_user_id, tagger_username,
+                     tagger_user_id, platform_post_id, shortcode, source_url, first_seen_at, attempts, last_attempt_at)
+                VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, 1, NOW())
+                ON CONFLICT (collector_row_id) DO NOTHING
+                """,
+                row["row_id"], row.get("tagged_username"), row.get("tagged_user_id"),
+                row.get("tagger_username"), row.get("tagger_user_id"), row.get("platform_post_id"),
+                row.get("shortcode"), row.get("source_url"), row.get("collected_at"),
+            )
+            try:
+                inserted += int(str(result).rsplit(" ", 1)[-1])
+            except (ValueError, IndexError):
+                pass
+        remaining = int(await conn.fetchval(f"SELECT count(*) FROM {_PENDING_TABLE}"))
+    return {"historical_scanned": len(rows), "seeded_pending": inserted, "pending_remaining": remaining}
+
+
 async def ingest_instagram_tagged_in(limit: int = 5000, retry_limit: int = 2000) -> dict:
     collector = get_collector_pool()
     analyzer = get_analyzer_pool()
