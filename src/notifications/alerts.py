@@ -218,113 +218,38 @@ async def notify_error(run_type: str, error: str):
 
 
 async def notify_status(s: dict):
-    """Periodic system-status heartbeat to the group chat.
-
-    Unlike the event-driven notifications above (run complete, new alert, …),
-    this is a recurring "here's where things stand" snapshot posted on an
-    interval by the scheduler, so the group always has a current picture even
-    when nothing eventful happened. Built by scheduler._build_status.
-    """
+    """Concise status heartbeat: one fact per line, counts first."""
     url = telegram.get_dashboard_url()
     unrecovered_failures = int(s.get("failed_runs_24h", 0) or 0)
     recovered_failures = int(s.get("recovered_failed_runs_24h", 0) or 0)
     interrupted_runs = int(s.get("interrupted_runs_24h", 0) or 0)
 
-    # Warn-icon the header only for current/actionable breakage: DB down, an
-    # unrecovered production failure, or a pipeline phase whose latest status
-    # failed. Recovered failures and restart cleanup rows stay visible below.
-    healthy = (
-        s.get("db_ok")
-        and not unrecovered_failures
-        and not s.get("failing_phases")
-    )
+    healthy = bool(s.get("db_ok")) and not unrecovered_failures and not s.get("failing_phases")
     icon = "✅" if healthy else "⚠️"
-    lines = [
-        f"{icon} <b>UnifiedAnalyzer status</b>",
-        f"<i>{_now()}</i>",
-        "",
-        "<b>People and identity graph</b>",
-    ]
+    lines = [f"{icon} <b>UnifiedAnalyzer</b> · <i>{_now()}</i>", ""]
     lines.append(
-        f"Tracking {_num(s.get('entity_count'))} entities: "
-        f"{_num(s.get('primary'))} primary identity records and "
-        f"{_num(s.get('secondary'))} secondary/supporting records."
+        f"People: {_num(s.get('entity_count'))} ({_num(s.get('primary'))}P/{_num(s.get('secondary'))}S)"
     )
-    # Faces: detected corpus vs actually linked to a tracked entity.
-    lines.append(
-        f"Faces: {_num(s.get('faces_detected'))} detected in media; "
-        f"{_num(s.get('faces_linked'))} linked to known entities."
-    )
-    lines.append(
-        f"Alerts: {_num(s.get('alerts_24h'))} new in the last 24h; "
-        f"{_num(s.get('unread'))} still unread."
-    )
+    lines.append(f"Faces: {_num(s.get('faces_detected'))} found · {_num(s.get('faces_linked'))} linked")
+    lines.append(f"Alerts: {_num(s.get('alerts_24h'))} new · {_num(s.get('unread'))} unread")
+
+    run_state = str(s.get("run_state") or "unknown").replace(" · ", " ")
     lines.append("")
-    lines.append("<b>Pipeline</b>")
-    if s.get("run_state"):
-        run_state = str(s["run_state"]).replace(" · ", "; ")
-        lines.append(f"Current state: {run_state}.")
-    else:
-        lines.append("Current state: unknown; scheduler has not reported a run state yet.")
-
-    if unrecovered_failures:
-        lines.append(
-            f"Unrecovered failed production runs in the last 24h: {unrecovered_failures}."
-        )
-        for failure in (s.get("recent_failed_runs") or [])[:3]:
-            finished_at = failure.get("finished_at")
-            if hasattr(finished_at, "strftime"):
-                when = finished_at.strftime("%Y-%m-%d %H:%M UTC")
-            else:
-                when = str(finished_at or "unknown time")
-            run_type = str(failure.get("run_type") or "unknown run").replace("_", " ")
-            error = str(failure.get("error_message") or "no error captured").replace("\n", " ")
-            lines.append(f"• {_esc(run_type)} at {_esc(when)}: <code>{_esc(error[:240])}</code>")
-    else:
-        lines.append("Unrecovered failed production runs in the last 24h: 0.")
-
-    if recovered_failures:
-        lines.append(
-            f"Recovered production failures still in the 24h audit window: {recovered_failures}."
-        )
-        for failure in (s.get("recent_recovered_failed_runs") or [])[:2]:
-            failed_at = failure.get("finished_at")
-            recovered_at = failure.get("recovered_at")
-            failed_when = failed_at.strftime("%Y-%m-%d %H:%M UTC") if hasattr(failed_at, "strftime") else str(failed_at or "unknown time")
-            recovered_when = recovered_at.strftime("%Y-%m-%d %H:%M UTC") if hasattr(recovered_at, "strftime") else str(recovered_at or "unknown time")
-            run_type = str(failure.get("run_type") or "unknown run").replace("_", " ")
-            error = str(failure.get("error_message") or "no error captured").replace("\n", " ")
-            lines.append(
-                f"• {_esc(run_type)} failed at {_esc(failed_when)}, "
-                f"then recovered at {_esc(recovered_when)}: <code>{_esc(error[:160])}</code>"
-            )
-
+    lines.append(f"Pipeline: {run_state}")
+    lines.append(f"Failed runs: {unrecovered_failures} unrecovered · {recovered_failures} recovered")
     if interrupted_runs:
-        lines.append(
-            f"Restart/stale-lock cleanup rows in the last 24h: {interrupted_runs}. "
-            f"These are kept for audit history, but they are not counted as active pipeline failures."
-        )
-    if s.get("failing_phases"):
-        lines.append(f"Failing phases: {', '.join(s['failing_phases'])}.")
-    else:
-        lines.append("Failing phases: none currently reported.")
+        lines.append(f"Restarts/stale locks (24h): {interrupted_runs} (audit only)")
+    lines.append(f"Bad phases: {', '.join(s['failing_phases'])}" if s.get("failing_phases") else "Bad phases: none")
 
     lines.append("")
-    lines.append("<b>Intelligence</b>")
+    lines.append("<b>Intel</b>")
     lines.extend(intelligence_status_lines(s.get("intelligence")))
 
     lines.append("")
-    lines.append("<b>Collector signals</b>")
     if s.get("collectors_down"):
-        lines.append(
-            "Quiet sources flagged by analyzer: "
-            + ", ".join(s["collectors_down"])
-            + "."
-        )
+        lines.append(f"Quiet: {', '.join(s['collectors_down'])}")
     else:
-        lines.append("No collector source is currently quiet enough for analyzer to flag.")
-
-    lines.append("")
+        lines.append("Collectors: all reporting")
     lines.append(f"Dashboard: {url}")
     await telegram.send("\n".join(lines), message_type="status")
 
