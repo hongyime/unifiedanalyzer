@@ -1,78 +1,34 @@
-"""Deterministic convergence must merge split IG/Threads entities exactly once."""
+"""One exact-handle rule for every platform pair (IG<->Threads included)."""
 from __future__ import annotations
 
-import pytest
-
-from src.pipeline.deterministic_merge import converge_deterministic_pairs
+from src.pipeline.deterministic_merge import normalize_handle, plan_exact_handle_groups
 
 
-class _Acquire:
-    def __init__(self, conn):
-        self.conn = conn
-
-    async def __aenter__(self):
-        return self.conn
-
-    async def __aexit__(self, *_args):
-        return False
+def _link(entity, source, username):
+    return {"entity_id": entity, "source": source, "platform_username": username, "retracted_at": None}
 
 
-class _Transaction:
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *_args):
-        return False
-
-
-class _Conn:
-    def __init__(self):
-        self.executed: list[tuple[str, tuple]] = []
-        self.calls: list[str] = []
-
-    def transaction(self):
-        return _Transaction()
-
-    async def fetch(self, sql, *args):
-        if "entity_platform_links a" in sql:
-            return [{
-                "ig_entity": "ig-entity", "ig_pid": "111",
-                "th_entity": "th-entity", "th_pid": "alice",
-            }]
-        return []
-
-    async def fetchval(self, sql, *args):
-        self.calls.append(sql)
-        if "FROM entities" in sql:
-            return "ig-entity"
-        if "count(*) FROM entity_platform_links" in sql:
-            return 3
-        return None
-
-    async def execute(self, sql, *args):
-        self.executed.append((sql, args))
-        return ""
+def test_all_platform_exact_handles_plan_together():
+    links = [
+        _link("e1", "instagram", "Alice.Smith"),
+        _link("e2", "threads", "alicesmith"),
+        _link("e3", "telegram", "ALICE_SMIT99"),
+        _link("e4", "x", "20202021"),
+        _link("e5", "youtube", "20202021"),
+        _link("e6", "telegram", "ab"),
+        _link("e7", "x", "ab"),
+    ]
+    # digits kept: ALICE_SMIT99 != alicesmith; numeric-only and short handles excluded.
+    planned = plan_exact_handle_groups(links)
+    assert [g["handle"] for g in planned] == ["alicesmith"]
+    assert planned[0]["entity_ids"] == ["e1", "e2"]
 
 
-class _Pool:
-    def __init__(self, conn):
-        self.conn = conn
-
-    def acquire(self):
-        return _Acquire(self.conn)
+def test_common_handle_over_ten_entities_is_not_planned():
+    links = [_link(f"e{i}", "telegram" if i % 2 else "x", "commonhandle") for i in range(11)]
+    assert plan_exact_handle_groups(links) == []
 
 
-@pytest.mark.asyncio
-async def test_converges_split_ig_threads_pair_once(monkeypatch):
-    conn = _Conn()
-    monkeypatch.setattr(
-        "src.pipeline.deterministic_merge.get_analyzer_pool", lambda: _Pool(conn)
-    )
-
-    stats = await converge_deterministic_pairs(limit=10)
-
-    assert stats == {"pairs_scanned": 1, "pairs_converged": 1, "links_moved": 3}
-    sqls = [sql for sql, _args in conn.executed]
-    assert any("UPDATE entity_platform_links SET entity_id" in sql for sql in sqls)
-    assert any("DELETE FROM entities" in sql for sql in sqls)
-    assert any("deterministic_instagram_threads_linked" in sql for sql in sqls)
+def test_normalize_handle_keeps_digits_strips_punctuation():
+    assert normalize_handle("Alice.Smith_99") == "alicesmith99"
+    assert normalize_handle("20202021") == "20202021"
