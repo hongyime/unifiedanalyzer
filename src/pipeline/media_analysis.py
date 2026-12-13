@@ -66,9 +66,9 @@ logger = logging.getLogger(__name__)
 MEDIA_EXIF_BATCH_SIZE = int(os.getenv("MEDIA_EXIF_BATCH_SIZE", "500"))
 MEDIA_PHASH_BATCH_SIZE = int(os.getenv("MEDIA_PHASH_BATCH_SIZE", "500"))
 MEDIA_PDF_TEXT_BATCH_SIZE = int(os.getenv("MEDIA_PDF_TEXT_BATCH_SIZE", "50"))
-MEDIA_PDF_IMAGE_BATCH_SIZE = int(os.getenv("MEDIA_PDF_IMAGE_BATCH_SIZE", "50"))
-MEDIA_PDF_MAX_PAGES_PER_RUN = int(os.getenv("MEDIA_PDF_MAX_PAGES_PER_RUN", "500"))
-MEDIA_PDF_MAX_IMAGES_PER_PDF = int(os.getenv("MEDIA_PDF_MAX_IMAGES_PER_PDF", "200"))
+MEDIA_PDF_IMAGE_BATCH_SIZE = int(os.getenv("MEDIA_PDF_IMAGE_BATCH_SIZE", "10"))
+MEDIA_PDF_MAX_PAGES_PER_RUN = int(os.getenv("MEDIA_PDF_MAX_PAGES_PER_RUN", "100"))
+MEDIA_PDF_MAX_IMAGES_PER_PDF = int(os.getenv("MEDIA_PDF_MAX_IMAGES_PER_PDF", "50"))
 
 
 def _drive_available() -> bool:
@@ -1012,5 +1012,6 @@ async def extract_pdf_images(limit: int | None = None) -> dict:
     await upsert_media_analysis(image_rows)
     await upsert_media_analysis(marker_rows)
     stats["pdfs_processed"] = len(marker_rows)
+    stats["images_extracted"] = len(image_rows) + stats.get("resumed_images", 0)
     logger.info("6C.2 PDF embedded images: %s", stats)
     return stats
