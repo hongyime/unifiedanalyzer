@@ -54,6 +54,9 @@ from src.pipeline.media_common import (
     upsert_media_analysis,
 )
 
+from src.pipeline.media_runs import media_stage
+
+
 logger = logging.getLogger(__name__)
 
 MEDIA_OCR_ENABLED = os.getenv("MEDIA_OCR_ENABLED", "true").lower() == "true"
@@ -112,6 +115,7 @@ def _ocr_image(path) -> str:
     return result.stdout.decode("utf-8", errors="replace")
 
 
+@media_stage("media_ocr")
 async def analyze_media_ocr(limit: int | None = None) -> dict:
     stats: dict = {"processed": 0}
     if not MEDIA_OCR_ENABLED:
@@ -271,6 +275,7 @@ def _detect_and_embed(img, detector, recognizer):
     return faces_info, best_idx, embedding
 
 
+@media_stage("media_faces")
 async def analyze_media_faces(limit: int | None = None) -> dict:
     stats = {"processed": 0, "faces_detected": 0, "embeddings": 0, "media_face_match_signals": 0}
     if not _drive_available():
@@ -532,6 +537,7 @@ def _ffmpeg_available() -> bool:
     return shutil.which("ffmpeg") is not None
 
 
+@media_stage("media_video_frames")
 async def extract_video_frames(limit: int | None = None) -> dict:
     stats = {"videos_processed": 0, "frames_extracted": 0}
     if not _drive_available():

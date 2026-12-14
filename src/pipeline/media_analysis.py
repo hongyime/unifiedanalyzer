@@ -58,6 +58,9 @@ from src.pipeline.media_common import (
     upsert_media_analysis,
 )
 
+from src.pipeline.media_runs import media_stage
+
+
 logger = logging.getLogger(__name__)
 
 # Per-incremental-cycle batch sizes (incremental_runner.py passes these
@@ -157,6 +160,7 @@ def _extract_exif_gps(path) -> tuple[float | None, float | None, datetime | None
         return None, None, None, None
 
 
+@media_stage("media_exif")
 async def analyze_media_exif(limit: int | None = None) -> dict:
     stats = {"processed": 0, "with_gps": 0, "media_gps_colocation_signals": 0}
     if not _drive_available():
@@ -497,6 +501,7 @@ def _hamming(h1: str, h2: str) -> int:
         return 999
 
 
+@media_stage("media_phash")
 async def analyze_media_phash(limit: int | None = None) -> dict:
     stats = {"processed": 0, "media_perceptual_match_signals": 0}
     if not _drive_available():
@@ -731,6 +736,7 @@ async def _build_entity_text_corpus(
     return entity_texts
 
 
+@media_stage("media_pdf_text")
 async def analyze_media_pdf_text(limit: int | None = None) -> dict:
     stats: dict = {"processed": 0}
     if not _drive_available():
@@ -772,6 +778,7 @@ async def analyze_media_pdf_text(limit: int | None = None) -> dict:
     return stats
 
 
+@media_stage("media_office_text")
 async def analyze_media_office_text(limit: int | None = None) -> dict:
     stats: dict = {"processed": 0}
     if not office_text_available():
@@ -899,6 +906,7 @@ def _extract_pdf_page_images(path: str, pdf_id: str, start_page: int, max_pages:
         doc.close()
 
 
+@media_stage("media_pdf_images")
 async def extract_pdf_images(limit: int | None = None) -> dict:
     stats = {
         "pdfs_processed": 0,

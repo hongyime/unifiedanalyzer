@@ -444,6 +444,23 @@ CREATE TABLE IF NOT EXISTS enrichment_jobs (
 CREATE INDEX IF NOT EXISTS idx_enrichment_jobs_cache
     ON enrichment_jobs(kind, target_hash, expires_at DESC);
 
+-- SPEC-08 v1: one terminal record per media stage-batch invocation.
+-- Per-artifact records deferred (would flood at ~1M rows/backfill).
+CREATE TABLE IF NOT EXISTS media_stage_runs (
+    id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    stage        VARCHAR(40) NOT NULL,
+    status       VARCHAR(20) NOT NULL, -- ok | empty | failed | skipped
+    started_at   TIMESTAMP WITH TIME ZONE NOT NULL,
+    duration_ms  INTEGER NOT NULL DEFAULT 0,
+    processed    INTEGER,
+    succeeded    INTEGER,
+    failed_items INTEGER,
+    error        TEXT,
+    created_at   TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_media_stage_runs_stage
+    ON media_stage_runs(stage, started_at DESC);
+
 CREATE TABLE IF NOT EXISTS entity_relationships (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     entity_a_id UUID REFERENCES entities(id) ON DELETE CASCADE,
