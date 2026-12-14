@@ -149,6 +149,13 @@ Bryan-approved 10-phase plan: `.agents/handoffs/2026-10-14-unifiedanalyzer-final
   (collection_targets collector table absent) — unrelated, env-only.
 - buffalo_l: Bryan accepted 2026-12-14 non-commercial use (SPEC-09 updated).
 - Supabase Dec-14: readiness supabase_populated ok, ready_to_export=0.
+- Pushed to main 2026-12-14: 82eff38 fix(relationships), e955cf6 feat(eval)
+  gold, 1d19e77 docs+pyproject, 850b268 refactor(face) deletion, 253290a
+  feat(observability) source-runs, 8208753 docs(agents). Deployed via
+  restart while idle 01:01Z; live-verified: relationship refresh OK
+  (78/656/491/1212 rows) against the stale-target data that FK-aborted it
+  twice on 12-13, source_run_status recorder+SLO OK (test row cleaned),
+  health ok. last_sync.txt left uncommitted (pre-existing unrelated mod).
 - Remaining full-send queue: SPEC-11 registry, SPEC-01 ledger (+label
   reimport), SPEC-03/15 enrichment queue, SPEC-12 metrics, SPEC-08 media
   manifests, SPEC-09 FAISS snapshot+auth, SPEC-10 lifecycle, SPEC-05
