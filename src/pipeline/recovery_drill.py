@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -141,6 +142,7 @@ class RecoveryDrillConfig:
     recompute_derived: bool = False
     recompute_timeout_seconds: int = DEFAULT_RECOMPUTE_TIMEOUT_SECONDS
     skip_restore_item_patterns: tuple[str, ...] = DEFAULT_SKIP_RESTORE_ITEM_PATTERNS
+    required_ram_bytes: int = 2 * 1024 * 1024 * 1024
 
 
 @dataclass
@@ -156,6 +158,7 @@ class RecoveryDrillReport:
     skipped_restore_items: list[str] = field(default_factory=list)
     table_counts: dict[str, int | None] = field(default_factory=dict)
     replay_apply: dict[str, Any] | None = None
+    preflight: dict[str, Any] | None = None
     derived_rebuild_plan: list[dict[str, Any]] = field(default_factory=list)
     derived_recompute: dict[str, Any] | None = None
     gaps: list[str] = field(default_factory=list)
@@ -173,6 +176,7 @@ class RecoveryDrillReport:
             "skipped_restore_items": self.skipped_restore_items,
             "table_counts": self.table_counts,
             "replay_apply": self.replay_apply,
+            "preflight": self.preflight,
             "derived_rebuild_plan": self.derived_rebuild_plan,
             "derived_recompute": self.derived_recompute,
             "gaps": self.gaps,
@@ -263,6 +267,74 @@ def validate_scratch_database_name(name: str) -> str:
     return value
 
 
+def archive_manifest(path) -> dict[str, Any]:
+    """Streamed sha256 + byte size for a backup archive file."""
+    digest = hashlib.sha256()
+    total = 0
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            digest.update(chunk)
+            total += len(chunk)
+    return {"path": str(path), "bytes": total, "sha256": digest.hexdigest()}
+
+
+def _free_ram_bytes() -> int | None:
+    try:
+        with open("/proc/meminfo") as fh:
+            for line in fh:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) * 1024
+    except (OSError, ValueError, IndexError):
+        return None
+    return None
+
+
+def check_restore_preflight(
+    backup_path,
+    *,
+    required_ram_bytes: int,
+    free_disk_bytes: int | None = None,
+    free_ram_bytes: int | None = None,
+    disk_multiplier: int = 4,
+) -> dict[str, Any]:
+    """Refuse (recorded, not attempted) when disk/RAM cannot fit a restore.
+
+    Required disk defaults to disk_multiplier x archive bytes (compressed
+    pg_dump expands several-fold). Unknown free RAM (non-Linux) does not
+    block; unknown/missing archive always blocks.
+    """
+    path = Path(backup_path)
+    reasons: list[str] = []
+    manifest = None
+    required_disk = 0
+    if not path.is_file():
+        reasons.append(f"backup archive missing: {path}")
+    else:
+        manifest = archive_manifest(path)
+        required_disk = int(manifest["bytes"]) * int(disk_multiplier)
+    if free_disk_bytes is None and path.parent.exists():
+        free_disk_bytes = shutil.disk_usage(path.parent).free
+    if free_ram_bytes is None:
+        free_ram_bytes = _free_ram_bytes()
+    if manifest is not None and free_disk_bytes is not None and free_disk_bytes < required_disk:
+        reasons.append(
+            f"insufficient disk: free {free_disk_bytes} < required {required_disk}"
+        )
+    if free_ram_bytes is not None and free_ram_bytes < int(required_ram_bytes):
+        reasons.append(
+            f"insufficient RAM: free {free_ram_bytes} < required {required_ram_bytes}"
+        )
+    return {
+        "ok": not reasons,
+        "reasons": reasons,
+        "manifest": manifest,
+        "free_disk_bytes": free_disk_bytes,
+        "free_ram_bytes": free_ram_bytes,
+        "required_disk_bytes": required_disk,
+        "required_ram_bytes": int(required_ram_bytes),
+    }
+
+
 def select_backup_path(config: RecoveryDrillConfig) -> Path:
     if config.backup_path:
         path = config.backup_path
@@ -323,6 +395,14 @@ async def run_recovery_drill(config: RecoveryDrillConfig) -> RecoveryDrillReport
     )
     if config.dry_run:
         report.gaps.append("dry run only: backup was selected but not restored")
+        return report
+
+    report.preflight = check_restore_preflight(
+        backup_path, required_ram_bytes=config.required_ram_bytes
+    )
+    if not report.preflight["ok"]:
+        report.error = "restore deferred: " + "; ".join(report.preflight["reasons"])
+        report.gaps.append(report.error)
         return report
 
     await _create_scratch_database(config.database_url, scratch_database)
