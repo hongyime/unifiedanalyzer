@@ -240,13 +240,15 @@ Bryan-approved 10-phase plan: `.agents/handoffs/2026-10-14-unifiedanalyzer-final
   regenerated via CLI sha256 150caebf..., backup=null since dumps deleted per
   Bryan). Backups REMOVED per Bryan (20G->4M, ANALYZER_DB_BACKUP_ENABLED=0;
   backup_restorable will degrade again — accepted no-storage decision).
-  Scheduler restart deferred again (15:35 incremental still running at 16:09
-  check; Batch6 scheduler code loads next idle restart — exec-verified
-  meanwhile). Targeted tests 24 passed.
-- Remaining: scheduler restart at next idle window (loads Batch6 phase+tick);
-  SPEC-02 dual review of the 108 queue (Bryan); watch enrichment_jobs
-  population + facebook completion trend. All 17 specs now have shipped v1
-  or spike verdicts; no DRAFT specs remain.
+  Scheduler restarted 16:14Z same day at Bryan's direction (15:35 incremental
+  superseded/marked failed, delta-only redo): Batch6 code live — incremental
+  from 16:18:04Z running, timeline ok, facebook ok (110 inserted, RSS
+  recorded), trust-packet tick fired on startup (sha256 ec17a639...).
+  Targeted tests 24 passed.
+- Remaining: SPEC-02 dual review of the 108 queue (Bryan); watch
+  enrichment_jobs population (notification phases late in run) + facebook
+  completion trend. All 17 specs now have shipped v1 or spike verdicts;
+  no DRAFT specs remain. Scheduler restart DONE 16:14Z (see above).
 
 ## Next
 1. Restart scheduler + analyzer only when no `analysis_runs` row is running;
