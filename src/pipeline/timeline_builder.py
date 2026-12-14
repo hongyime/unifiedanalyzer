@@ -6,7 +6,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from src.db.connection import get_analyzer_pool, get_collector_pool
-from src.pipeline.source_runs import record_source_run
+from src.pipeline.source_runs import record_source_run, self_rss_mb
 
 logger = logging.getLogger(__name__)
 
@@ -807,6 +807,7 @@ async def build_timeline(
                     duration_ms=int((datetime.now(timezone.utc) - started_at).total_seconds() * 1000),
                     processed=processed,
                     inserted=max(0, stats["inserted"] - inserted_before),
+                    rss_mb=self_rss_mb(),
                     error=error,
                 )
         except Exception:
@@ -1077,7 +1078,30 @@ async def build_timeline(
     return stats
 
 
+def _dedupe_batch(batch: list[tuple]) -> list[tuple]:
+    """Drop intra-batch duplicates by (source, event_type, source_record_id).
+
+    The legacy 3-col unique constraint still fires even when occurred_at
+    differs (so the 4-col ON CONFLICT arbiter never matches), aborting the
+    whole source batch — facebook posts joined/propagated with duplicate
+    platform_post_ids hit exactly this (4/4 post-wipe runs failed). First
+    occurrence wins, matching the old 3-col semantics.
+    """
+    seen: set[tuple] = set()
+    out: list[tuple] = []
+    for row in batch:
+        key = (row[1], row[2], row[3])
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(row)
+    return out
+
+
 async def _insert_batch(pool, batch: list[tuple]) -> None:
+    batch = _dedupe_batch(batch)
+    if not batch:
+        return
     async with pool.acquire() as conn:
         await conn.executemany("""
             INSERT INTO timeline_events
