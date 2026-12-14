@@ -340,6 +340,28 @@ CREATE TABLE IF NOT EXISTS slo_daily (
 CREATE INDEX IF NOT EXISTS idx_source_run_status_source
     ON source_run_status(phase, source, started_at DESC);
 
+-- SPEC-06 v1: per-entity location assertions aggregated from location_evidence
+-- (volume corroboration: >=5 coord rows from one producer; multi-source is a
+-- strengthening flag, not a gate — see docs/research/08 spike).
+CREATE TABLE IF NOT EXISTS location_assertions (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    entity_id       UUID NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
+    assertion_type  VARCHAR(40) NOT NULL DEFAULT 'location_cluster',
+    producer        VARCHAR(30) NOT NULL,
+    label           TEXT,
+    lat             DOUBLE PRECISION,
+    lng             DOUBLE PRECISION,
+    support_rows    INTEGER NOT NULL DEFAULT 0,
+    distinct_sources INTEGER NOT NULL DEFAULT 0,
+    multi_source    BOOLEAN NOT NULL DEFAULT FALSE,
+    provenance      JSONB NOT NULL DEFAULT '{}',
+    created_at      TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at      TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    UNIQUE (entity_id, assertion_type, producer)
+);
+CREATE INDEX IF NOT EXISTS idx_location_assertions_entity
+    ON location_assertions(entity_id);
+
 CREATE TABLE IF NOT EXISTS notification_audit (
     id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     channel             VARCHAR(30) NOT NULL DEFAULT 'telegram',

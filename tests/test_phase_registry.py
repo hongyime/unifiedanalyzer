@@ -25,7 +25,8 @@ EXPECTED_HEAD = [
 EXPECTED_SECONDARY = [
     "whatsapp_group_graph", "telegram_group_graph", "strava_patterns",
     "bio_nlp", "entity_enrichment", "shared_life_context", "graph_overlap",
-    "bio_mention", "location_inference", "content_fingerprint",
+    "bio_mention", "location_inference", "location_assertions",
+    "content_fingerprint",
     "temporal_correlation", "contact_extraction", "route_similarity",
     "strava_segments", "telegram_locations", "airbnb_ingest",
     "bluesky_identity", "instagram_tagged_in", "deterministic_merge",

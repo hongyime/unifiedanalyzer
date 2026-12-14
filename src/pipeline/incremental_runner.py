@@ -29,6 +29,7 @@ from src.pipeline.graph_analytics import compute_graph_analytics
 from src.pipeline.graph_overlap import compute_graph_overlap
 from src.pipeline.bio_mention import detect_bio_mentions
 from src.pipeline.location_inference import infer_locations
+from src.pipeline.location_assertions import build_location_assertions
 from src.pipeline.content_fingerprint import fingerprint_content
 from src.pipeline.temporal_correlation import correlate_activity
 from src.pipeline.contact_extraction import extract_contacts
@@ -481,6 +482,7 @@ def _secondary_phases() -> list[tuple[str, object]]:
         ("graph_overlap", compute_graph_overlap),
         ("bio_mention", detect_bio_mentions),
         ("location_inference", infer_locations),
+        ("location_assertions", build_location_assertions),
         ("content_fingerprint", fingerprint_content),
         ("temporal_correlation", correlate_activity),
         ("contact_extraction", extract_contacts),
