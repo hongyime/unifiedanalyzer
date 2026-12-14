@@ -194,10 +194,32 @@ Bryan-approved 10-phase plan: `.agents/handoffs/2026-10-14-unifiedanalyzer-final
   fixture fix) all pass; only pre-existing collection_targets env failures.
   merge_decisions/media_stage_runs rows populate from the 14:00 incremental
   (deterministic_merge/media phases are mid-run secondaries).
+- Batch 4 (triage queue) pushed 2026-12-14: ef06ea7 fix(timeline) dedupe
+  intra-batch duplicates (facebook/CONTENT_PUBLISHED 4/4 failures root-caused:
+  legacy 3-col unique fires where 4-col arbiter cannot), 5bebba6 SPEC-04 RSS +
+  SPEC-12 slo_daily rollup, 03dbfa6 SPEC-03 stuck-job reaper, 419582b SPEC-01
+  artifact snapshot/reversal, e12bf13 SPEC-09 FAISS publish-on-save +
+  buffalo_m approved + license inventory doc (docs/research/07), 0b223b4
+  label reimport script, d944d25 docs hygiene (spec statuses, gitignore).
+  Ops done: ANALYZER_DB_BACKUP_ENABLED=1 set in .env (scheduled daily 02:00Z,
+  retention 7/4/3); fresh manual dump unifiedanalyzer_daily_20261214T143205Z
+  (466MB, table-excluded legacy defaults) restore-list verified exit 0 —
+  NOTE not a full-data restore point. Human labels reimported: identity_labels
+  dashboard_merge 53 + dashboard_dismiss 39 (997 auto_positive pre-existing).
+  Full suite: 5656 passed, 26 failed (single-DB env: collector tables absent),
+  detector-cache failure fixed by buffalo_m approval. Deployed: schema applied
+  (slo_daily/rss/artifact cols), analyzer restarted health ok; SCHEDULER
+  RESTART DEFERRED again (incremental since 14:00Z still running at last check;
+  it runs Batch3 code incl. ledger — merge_decisions=2 already recorded live).
+  API_TOKEN deliberately NOT set: frontend has no auth plumbing (would 401
+  Faces page) — enforcement queued behind frontend wiring (inventory doc).
+  Alert dedupe triage: already implemented in alert_engine via dedupe_key.
 - Remaining full-send queue: SPEC-14 trust-packet spike, SPEC-17→06
-  evidence-assertion spike. Deeper wiring deferred (documented in specs):
-  SPEC-05 caps into lexical/topical call sites, SPEC-10 confirmed-only
-  downstream gating, SPEC-02 gold growth to 200 dual-reviewed pairs.
+  evidence-assertion spike, API_TOKEN frontend wiring, SPEC-05 caps into
+  lexical/topical call sites, SPEC-10 confirmed-only downstream gating,
+  SPEC-02 gold growth to 200 dual-reviewed pairs. Watch: facebook timeline
+  dedupe fix effectiveness next runs; backup_restorable should flip ok now
+  that a validated dump exists; scheduler restart at next idle window.
 
 ## Next
 1. Restart scheduler + analyzer only when no `analysis_runs` row is running;
