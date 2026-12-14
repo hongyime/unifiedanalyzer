@@ -321,8 +321,21 @@ CREATE TABLE IF NOT EXISTS source_run_status (
     duration_ms INTEGER NOT NULL DEFAULT 0,
     processed   INTEGER NOT NULL DEFAULT 0,
     inserted    INTEGER NOT NULL DEFAULT 0,
+    rss_mb      FLOAT,
     error       TEXT,
     created_at  TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+ALTER TABLE source_run_status ADD COLUMN IF NOT EXISTS rss_mb FLOAT;
+CREATE TABLE IF NOT EXISTS slo_daily (
+    day         DATE NOT NULL,
+    phase       VARCHAR(64) NOT NULL,
+    source      VARCHAR(255) NOT NULL,
+    eligible    INTEGER NOT NULL DEFAULT 0,
+    completed   INTEGER NOT NULL DEFAULT 0,
+    truncated   INTEGER NOT NULL DEFAULT 0,
+    failed      INTEGER NOT NULL DEFAULT 0,
+    updated_at  TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    PRIMARY KEY (day, phase, source)
 );
 CREATE INDEX IF NOT EXISTS idx_source_run_status_source
     ON source_run_status(phase, source, started_at DESC);
@@ -413,12 +426,16 @@ CREATE TABLE IF NOT EXISTS merge_decisions (
     handle          TEXT,
     moved_links     JSONB NOT NULL DEFAULT '{}',
     loser_snapshots JSONB NOT NULL DEFAULT '{}',
+    artifact_ids    JSONB NOT NULL DEFAULT '{}',
+    artifact_truncated BOOLEAN NOT NULL DEFAULT FALSE,
     reversal_of     UUID REFERENCES merge_decisions(id),
     reversed_at     TIMESTAMP WITH TIME ZONE,
     created_at      TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_merge_decisions_handle
     ON merge_decisions(handle, created_at DESC);
+ALTER TABLE merge_decisions ADD COLUMN IF NOT EXISTS artifact_ids JSONB NOT NULL DEFAULT '{}';
+ALTER TABLE merge_decisions ADD COLUMN IF NOT EXISTS artifact_truncated BOOLEAN NOT NULL DEFAULT FALSE;
 
 -- SPEC-03/15: bounded enrichment probe jobs. One terminal outcome per job;
 -- unexpired outcomes are served from cache instead of re-probing.
