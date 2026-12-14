@@ -26,6 +26,7 @@ import os
 import shutil
 
 from src.db.connection import get_analyzer_pool
+from src.pipeline.enrichment_queue import enqueue_and_run
 
 logger = logging.getLogger(__name__)
 
@@ -50,27 +51,14 @@ def _sherlock_available() -> bool:
     return shutil.which("sherlock") is not None
 
 
-def _run_sherlock(username: str) -> list[dict]:
-    """Blocking subprocess call to sherlock. Returns list of dicts:
-    [{"site": "GitHub", "url": "https://github.com/foo"}, ...].
+def _parse_sherlock(stdout: str) -> list[dict]:
+    """Parse sherlock stdout lines (`[+] GitHub: https://...`) into dicts.
 
-    Sherlock CLI: `sherlock --print-found --nsfw --no-color <user>` prints
-    lines like `[+] GitHub: https://github.com/foo`. We parse those. --json
-    would be cleaner but different sherlock forks disagree on schema so
-    line-parsing is more portable.
+    --json would be cleaner but different sherlock forks disagree on schema,
+    so line-parsing stays more portable.
     """
-    import subprocess
-    try:
-        result = subprocess.run(
-            ["sherlock", "--print-found", "--no-color", "--timeout", "30", username],
-            capture_output=True, text=True, timeout=_SHERLOCK_TIMEOUT,
-        )
-    except (subprocess.TimeoutExpired, FileNotFoundError) as e:
-        logger.warning("sherlock subprocess failed for %r: %s", username, e)
-        return []
-
     out = []
-    for line in result.stdout.splitlines():
+    for line in (stdout or "").splitlines():
         line = line.strip()
         if not line.startswith("[+] "):
             continue
@@ -86,6 +74,21 @@ def _run_sherlock(username: str) -> list[dict]:
     return out
 
 
+def _run_sherlock(username: str) -> list[dict]:
+    """Blocking subprocess call to sherlock (kept for tests/callers); the
+    phase itself goes through enrichment_queue.enqueue_and_run."""
+    import subprocess
+    try:
+        result = subprocess.run(
+            ["sherlock", "--print-found", "--no-color", "--timeout", "30", username],
+            capture_output=True, text=True, timeout=_SHERLOCK_TIMEOUT,
+        )
+    except (subprocess.TimeoutExpired, FileNotFoundError) as e:
+        logger.warning("sherlock subprocess failed for %r: %s", username, e)
+        return []
+    return _parse_sherlock(result.stdout)
+
+
 async def run_handle_fanout() -> dict:
     if not _is_enabled():
         return {"skipped": "disabled",
@@ -95,7 +98,7 @@ async def run_handle_fanout() -> dict:
                 "hint": "pip install sherlock-project (already in requirements.txt)"}
 
     pool = get_analyzer_pool()
-    stats = {"entities_scanned": 0, "handles_queried": 0, "discoveries_added": 0}
+    stats = {"entities_scanned": 0, "handles_queried": 0, "discoveries_added": 0, "enrichment_cached": 0}
 
     async with pool.acquire() as conn:
         # Pick entities with a known username who haven't been Sherlock-scanned
@@ -126,7 +129,19 @@ async def run_handle_fanout() -> dict:
             stats["entities_scanned"] += 1
             stats["handles_queried"] += 1
 
-            hits = await asyncio.to_thread(_run_sherlock, username)
+            job = await enqueue_and_run(
+                conn,
+                kind="sherlock_username",
+                target_raw=username,
+                argv=["sherlock", "--print-found", "--no-color", "--timeout", "30", username],
+                entity_ref=str(entity_id),
+                timeout_s=float(_SHERLOCK_TIMEOUT),
+            )
+            if job.get("cached"):
+                stats["enrichment_cached"] += 1
+                hits = []
+            else:
+                hits = _parse_sherlock(job.get("stdout") or "")
             logger.info("sherlock: entity=%s user=%r found %d sites",
                         entity_id, username, len(hits))
 

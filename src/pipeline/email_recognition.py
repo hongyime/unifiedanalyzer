@@ -24,6 +24,7 @@ import os
 import shutil
 
 from src.db.connection import get_analyzer_pool
+from src.pipeline.enrichment_queue import enqueue_and_run
 
 logger = logging.getLogger(__name__)
 
@@ -40,27 +41,10 @@ def _holehe_available() -> bool:
     return shutil.which("holehe") is not None
 
 
-def _run_holehe(email: str) -> list[dict]:
-    """Blocking subprocess call to holehe. Returns list of dicts:
-    [{"service": "adobe", "url": "https://adobe.com"}, ...].
-
-    Holehe CLI output pattern:
-        [+] adobe.com                    (used)
-        [-] amazon.com                   (not used)
-    We only keep the [+] lines.
-    """
-    import subprocess
-    try:
-        result = subprocess.run(
-            ["holehe", "--only-used", "--no-color", "--no-clear", email],
-            capture_output=True, text=True, timeout=_HOLEHE_TIMEOUT,
-        )
-    except (subprocess.TimeoutExpired, FileNotFoundError) as e:
-        logger.warning("holehe subprocess failed for %r: %s", email, e)
-        return []
-
+def _parse_holehe(stdout: str) -> list[dict]:
+    """Parse holehe stdout into [{"service": ..., "url": ...}] from [+] lines."""
     out = []
-    for line in result.stdout.splitlines():
+    for line in (stdout or "").splitlines():
         line = line.strip()
         if not line.startswith("[+]"):
             continue
@@ -77,6 +61,21 @@ def _run_holehe(email: str) -> list[dict]:
     return out
 
 
+def _run_holehe(email: str) -> list[dict]:
+    """Blocking subprocess call to holehe (kept for tests/callers); the phase
+    itself goes through enrichment_queue.enqueue_and_run."""
+    import subprocess
+    try:
+        result = subprocess.run(
+            ["holehe", "--only-used", "--no-color", "--no-clear", email],
+            capture_output=True, text=True, timeout=_HOLEHE_TIMEOUT,
+        )
+    except (subprocess.TimeoutExpired, FileNotFoundError) as e:
+        logger.warning("holehe subprocess failed for %r: %s", email, e)
+        return []
+    return _parse_holehe(result.stdout)
+
+
 async def run_email_recognition() -> dict:
     if not _is_enabled():
         return {"skipped": "disabled",
@@ -86,7 +85,7 @@ async def run_email_recognition() -> dict:
                 "hint": "pip install holehe (already in requirements.txt)"}
 
     pool = get_analyzer_pool()
-    stats = {"entities_scanned": 0, "emails_queried": 0, "discoveries_added": 0}
+    stats = {"entities_scanned": 0, "emails_queried": 0, "discoveries_added": 0, "enrichment_cached": 0}
 
     async with pool.acquire() as conn:
         # Emails-per-entity from either identity_signals (email_match /
@@ -126,7 +125,19 @@ async def run_email_recognition() -> dict:
             stats["entities_scanned"] += 1
             stats["emails_queried"] += 1
 
-            hits = await asyncio.to_thread(_run_holehe, email)
+            job = await enqueue_and_run(
+                conn,
+                kind="holehe_email",
+                target_raw=email,
+                argv=["holehe", "--only-used", "--no-color", "--no-clear", email],
+                entity_ref=str(entity_id),
+                timeout_s=float(_HOLEHE_TIMEOUT),
+            )
+            if job.get("cached"):
+                stats["enrichment_cached"] += 1
+                hits = []
+            else:
+                hits = _parse_holehe(job.get("stdout") or "")
             logger.info("holehe: entity=%s email=%r found %d services",
                         entity_id, email, len(hits))
 
