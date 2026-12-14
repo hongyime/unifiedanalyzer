@@ -22,20 +22,14 @@ def test_facebook_author_resolver_never_rehomes_existing_links():
 
 
 def test_incremental_runner_resolves_facebook_authors_before_timeline():
-    source = inspect.getsource(incremental_runner.run_incremental)
+    # SPEC-11: order owned by phase_registry; callables mapped in _head_callables.
+    from src.pipeline.phase_registry import plan_names
 
-    facebook_call = '"facebook_author_entities", resolve_facebook_author_entities'
-    timeline_call = '"timeline", lambda: build_timeline(since=since)'
-
-    assert facebook_call in source
-    assert source.index(facebook_call) < source.index(timeline_call)
-
-
-def test_full_resolution_resolves_facebook_authors_before_timeline():
-    source = inspect.getsource(incremental_runner.run_full_resolution)
-
-    facebook_call = '"facebook_author_entities", resolve_facebook_author_entities'
-    timeline_call = '"timeline"'
-
-    assert facebook_call in source
-    assert source.index(facebook_call) < source.index(timeline_call)
+    for mode in ("incremental", "full_resolution"):
+        plan = plan_names(mode)
+        assert plan.index("facebook_author_entities") < plan.index("timeline")
+    callables = incremental_runner._head_callables("incremental", since=None)
+    assert callables["facebook_author_entities"] is (
+        facebook_author_resolver.resolve_facebook_author_entities
+    )
+    assert "timeline" in callables

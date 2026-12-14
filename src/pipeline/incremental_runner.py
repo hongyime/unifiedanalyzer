@@ -87,6 +87,12 @@ from src.pipeline.reverse_image_bridge import run_reverse_image_bridge
 from src.pipeline.wmn_fanout import run_wmn_fanout
 from src.pipeline.geocode import geocode_step
 from src.pipeline.run_reporting import production_run_types, probe_phase_names
+from src.pipeline.phase_registry import (
+    PHASE_RESOURCE_CLASSES as _REGISTRY_RESOURCE_CLASSES,
+    PHASE_TIMEOUT_DEFAULTS as _REGISTRY_TIMEOUT_DEFAULTS,
+    HEAD_PHASE_NAMES,
+    SECONDARY_PHASE_NAMES,
+)
 from src.notifications.alerts import notify_run_summary, notify_error, notify_new_alerts
 
 logger = logging.getLogger(__name__)
@@ -113,7 +119,7 @@ _PHASE_TIMEOUT_SECONDS = int(os.getenv("PHASE_TIMEOUT_SECONDS", "600"))
 # Per-phase defaults above the global cap. timeline rebuilds every collector
 # source; at 600s it was cancelled mid-telegram every run and the sources after
 # it never built. Override any phase with PHASE_TIMEOUT_<NAME> (seconds).
-_PHASE_TIMEOUT_DEFAULTS = {"timeline": 3600, "media_pdf_images": 600}
+_PHASE_TIMEOUT_DEFAULTS = _REGISTRY_TIMEOUT_DEFAULTS
 
 
 def _phase_timeout(name: str) -> int:
@@ -228,77 +234,7 @@ async def _run_translation_phase() -> dict:
         max_events=max_events,
     )
 
-_PHASE_RESOURCE_CLASSES = {
-    "resolve_entities": "db",
-    "beeper_bridge": "collector_db",
-    "ig_geo_entities": "collector_db",
-    "facebook_author_entities": "collector_db",
-    "strava_athlete_entities": "collector_db",
-    "cross_source_signals": "collector_db",
-    "timeline": "collector_db",
-    "interactions": "collector_db",
-    "account_proximity": "db",
-    "entity_event_ranges": "db",
-    "lexical_nlp": "cpu",
-    "language_id": "cpu",
-    "translation": "cpu",
-    "alerts": "db",
-    "behavioral_profiles": "db",
-    "whatsapp_group_graph": "collector_db",
-    "telegram_group_graph": "collector_db",
-    "strava_patterns": "collector_db",
-    "bio_nlp": "collector_db",
-    "entity_enrichment": "cpu",
-    "shared_life_context": "db",
-    "graph_analytics": "cpu",
-    "graph_overlap": "db",
-    "bio_mention": "db",
-    "location_inference": "collector_db",
-    "content_fingerprint": "cpu",
-    "temporal_correlation": "db",
-    "contact_extraction": "cpu",
-    "route_similarity": "collector_db",
-    "strava_segments": "collector_db",
-    "telegram_locations": "collector_db",
-    "airbnb_ingest": "collector_db",
-    "bluesky_identity": "collector_db",
-    "instagram_tagged_in": "collector_db",
-    "deterministic_merge": "db",
-    "relationship_intelligence": "db",
-    "media_phash": "media_io",
-    "media_exif": "media_io",
-    "media_pdf_text": "media_io",
-    "media_office_text": "media_io",
-    "media_pdf_images": "media_io",
-    "media_ocr": "media_io",
-    "media_faces": "media_io",
-    "media_video_frames": "media_io",
-    "face_clustering": "vector",
-    "drive_face_xref": "vector",
-    "face_pair_knn": "vector",
-    "face_associations": "vector",
-    "social_face_link": "vector",
-    "face_match_signals": "vector",
-    "auto_label_seed": "db",
-    "content_embedding": "vector",
-    "topical_similarity": "vector",
-    "identity_scoring": "db",
-    "calibration_retrain": "cpu",
-    "collector_priority_hints": "db",
-    "phone_enrichment": "cpu",
-    "email_breach_check": "notification",
-    "handle_fanout": "notification",
-    "threads_from_ig": "notification",
-    "identity_history": "db",
-    "epieos_probe": "notification",
-    "bio_clustering": "db",
-    "gan_face_screening": "cpu",
-    "reverse_image_bridge": "notification",
-    "email_recognition": "notification",
-    "wmn_fanout": "notification",
-    "calibration_watchdog": "db",
-    "geocode": "geocode",
-}
+_PHASE_RESOURCE_CLASSES = _REGISTRY_RESOURCE_CLASSES
 
 
 async def _clear_stale_run_locks(conn, error_message: str) -> list[str]:
@@ -531,7 +467,7 @@ async def _finish_run(run_id: str, stats: dict, error: str | None = None) -> Non
 # lockstep and every phase gets timed + status-recorded (was ~16 duplicated
 # try/except blocks per runner).
 def _secondary_phases() -> list[tuple[str, object]]:
-    return [
+    _items = [
         ("whatsapp_group_graph", build_whatsapp_group_graph),
         ("telegram_group_graph", build_telegram_group_graph),
         ("strava_patterns", analyze_strava_patterns),
@@ -618,6 +554,8 @@ def _secondary_phases() -> list[tuple[str, object]]:
         ("calibration_watchdog", check_calibration_readiness),
         ("geocode", geocode_step),
     ]
+    _by_name = dict(_items)
+    return [(name, _by_name[name]) for name in SECONDARY_PHASE_NAMES]
 
 
 async def _call_phase(fn):
@@ -912,6 +850,86 @@ async def _alert_on_repeated_phase_failures(threshold: int = 3) -> None:
             logger.debug("repeated-failure notify failed (non-fatal)", exc_info=True)
 
 
+def _head_callables(run_type: str, since, skip_sources=None):
+    """Mode-specific callables for the head phases (registry order in
+    HEAD_PHASE_NAMES). Only timeline/interactions differ by mode."""
+    if run_type == "full_resolution":
+        timeline_fn = lambda: build_timeline(since=None, skip_sources=skip_sources or set())
+        interactions_fn = lambda: build_interaction_graph(since=None)
+    else:
+        timeline_fn = lambda: build_timeline(since=since)
+        interactions_fn = lambda: build_interaction_graph(since=since)
+    return {
+        "resolve_entities": resolve_entities,
+        "beeper_bridge": bridge_beeper,
+        "ig_geo_entities": resolve_ig_geo_entities,
+        "facebook_author_entities": resolve_facebook_author_entities,
+        "strava_athlete_entities": resolve_strava_athlete_entities,
+        "cross_source_signals": emit_cross_source_signals,
+        "timeline": timeline_fn,
+        "interactions": interactions_fn,
+        "account_proximity": compute_account_proximity,
+        "entity_event_ranges": update_entity_event_ranges,
+        "lexical_nlp": build_timeline_text_features,
+        "language_id": _run_language_id_phase,
+        "translation": _run_translation_phase,
+        "sentiment_emotion": enrich_timeline_sentiment,
+        "conversation_analytics": build_conversation_analytics,
+        "alerts": run_alerts,
+        # Non-fatal by design (see _run_phase): behavioral profiling scans
+        # entities x timeline_events and must not abort the run before the
+        # secondary phases, which are the payload.
+        "behavioral_profiles": compute_behavioral_profiles,
+    }
+
+
+async def _run_head_phases(run_id, run_type: str, stats: dict, *, since, skip_sources=None) -> None:
+    """Execute the registry head phases for this mode, filling `stats`
+    exactly as the former duplicated per-runner blocks did."""
+    callables = _head_callables(run_type, since, skip_sources)
+    for name in HEAD_PHASE_NAMES:
+        if name == "behavioral_profiles":
+            await _run_phase(run_id, run_type, name, callables[name])
+            continue
+        default = 0 if name == "entity_event_ranges" else {}
+        result = await _run_phase(run_id, run_type, name, callables[name], default=default)
+        if name == "resolve_entities":
+            stats["entities"] = result.get("entities", 0)
+            stats["signals"] = result.get("signals", 0)
+        elif name == "beeper_bridge":
+            stats["beeper_links"] = result.get("totals", {}).get("links_created", 0)
+        elif name == "ig_geo_entities":
+            stats["ig_geo_links"] = result.get("links_created", 0)
+        elif name == "facebook_author_entities":
+            stats["facebook_links"] = result.get("links_created", 0)
+        elif name == "strava_athlete_entities":
+            stats["strava_links"] = result.get("links_created", 0)
+        elif name == "cross_source_signals":
+            stats["xsrc_signals"] = result.get("rows", 0)
+        elif name == "timeline":
+            stats["events"] = result.get("inserted", 0)
+        elif name == "interactions":
+            stats["interactions"] = result.get("inserted", 0)
+        elif name == "account_proximity":
+            stats["account_proximity"] = result.get("rows", 0)
+        elif name == "entity_event_ranges":
+            stats["entity_ranges"] = result
+        elif name == "lexical_nlp":
+            stats["text_features"] = _sum_numeric_stats(result)
+        elif name == "language_id":
+            stats["language_profiles"] = _sum_numeric_stats(result)
+        elif name == "translation":
+            stats["translations"] = _sum_numeric_stats(result)
+        elif name == "sentiment_emotion":
+            stats["sentiment_features"] = _sum_numeric_stats(result)
+        elif name == "conversation_analytics":
+            stats["conversation_threads"] = result.get("threads", 0)
+        elif name == "alerts":
+            stats["alert_breakdown"] = dict(result) if isinstance(result, dict) else {}
+            stats["alerts"] = _sum_numeric_stats(result)
+
+
+
 async def run_incremental() -> dict:
     run_id = await _try_create_run("incremental")
     if not run_id:
@@ -925,99 +943,7 @@ async def run_incremental() -> dict:
     try:
         since = await get_last_run_time("incremental")
 
-        resolver_stats = await _run_phase(
-            run_id, "incremental", "resolve_entities", resolve_entities, default={}
-        )
-        stats["entities"] = resolver_stats.get("entities", 0)
-        stats["signals"] = resolver_stats.get("signals", 0)
-
-        # SYNC #31: bridge beeper native ids into native-source links BEFORE
-        # timeline attribution so beeper messages attribute to those entities.
-        beeper_stats = await _run_phase(
-            run_id, "incremental", "beeper_bridge", bridge_beeper, default={"totals": {}}
-        )
-        stats["beeper_links"] = beeper_stats.get("totals", {}).get("links_created", 0)
-
-        # GAP-4: mint entities for every IG profile with substantive collected
-        # content. Collector-owned maintenance repairs instagram_posts.profile_id.
-        ig_geo_stats = await _run_phase(
-            run_id, "incremental", "ig_geo_entities", resolve_ig_geo_entities, default={}
-        )
-        stats["ig_geo_links"] = ig_geo_stats.get("links_created", 0)
-
-        facebook_stats = await _run_phase(
-            run_id, "incremental", "facebook_author_entities", resolve_facebook_author_entities, default={}
-        )
-        stats["facebook_links"] = facebook_stats.get("links_created", 0)
-
-        # gap-round-2: mint entities for every Strava athlete with collected
-        # activities (unblocks T5.2 shared-route-origin). Same "create-entity-if-
-        # content" pattern as ig_geo; runs BEFORE build_timeline so Strava blocks
-        # + route_similarity see the fresh links.
-        strava_stats = await _run_phase(
-            run_id, "incremental", "strava_athlete_entities", resolve_strava_athlete_entities, default={}
-        )
-        stats["strava_links"] = strava_stats.get("links_created", 0)
-
-        # SYNC #35: cross-source identity signals (tg<->wa phone, IG external_url).
-        xsrc_stats = await _run_phase(
-            run_id, "incremental", "cross_source_signals", emit_cross_source_signals, default={}
-        )
-        stats["xsrc_signals"] = xsrc_stats.get("rows", 0)
-
-        timeline_stats = await _run_phase(
-            run_id, "incremental", "timeline", lambda: build_timeline(since=since), default={}
-        )
-        stats["events"] = timeline_stats.get("inserted", 0)
-        interaction_stats = await _run_phase(
-            run_id, "incremental", "interactions", lambda: build_interaction_graph(since=since), default={}
-        )
-        stats["interactions"] = interaction_stats.get("inserted", 0)
-        proximity_stats = await _run_phase(
-            run_id, "incremental", "account_proximity", compute_account_proximity, default={}
-        )
-        stats["account_proximity"] = proximity_stats.get("rows", 0)
-        # Refresh per-entity date-range for partition-pruned timeline queries.
-        stats["entity_ranges"] = await _run_phase(
-            run_id, "incremental", "entity_event_ranges", update_entity_event_ranges, default=0
-        )
-        text_stats = await _run_phase(
-            run_id, "incremental", "lexical_nlp", build_timeline_text_features, default={}
-        )
-        stats["text_features"] = _sum_numeric_stats(text_stats)
-        language_stats = await _run_phase(
-            run_id, "incremental", "language_id", _run_language_id_phase, default={}
-        )
-        stats["language_profiles"] = _sum_numeric_stats(language_stats)
-        translation_stats = await _run_phase(
-            run_id, "incremental", "translation", _run_translation_phase, default={}
-        )
-        stats["translations"] = _sum_numeric_stats(translation_stats)
-        sentiment_stats = await _run_phase(
-            run_id, "incremental", "sentiment_emotion", enrich_timeline_sentiment, default={}
-        )
-        stats["sentiment_features"] = _sum_numeric_stats(sentiment_stats)
-        conversation_stats = await _run_phase(
-            run_id, "incremental", "conversation_analytics", build_conversation_analytics, default={}
-        )
-        stats["conversation_threads"] = conversation_stats.get("threads", 0)
-
-        alert_stats = await _run_phase(
-            run_id, "incremental", "alerts", run_alerts, default={}
-        )
-        stats["alert_breakdown"] = dict(alert_stats) if isinstance(alert_stats, dict) else {}
-        stats["alerts"] = _sum_numeric_stats(alert_stats)
-
-        # Non-fatal: behavioral profiling scans entities x timeline_events and can
-        # time out under heavy concurrent collector write load. It must not abort
-        # the run before _run_secondary_phases (content/temporal/embeddings/
-        # topical/faces/identity_scoring) — those are the payload. (2026-07-12)
-        await _run_phase(
-            run_id, "incremental", "behavioral_profiles", compute_behavioral_profiles
-        )
-
-        # P2-3: all non-fatal secondary phases (media analysis, graphs, face
-        # clustering, identity scoring, geocode) — each timed + status-recorded.
+        await _run_head_phases(run_id, "incremental", stats, since=since)
         await _run_secondary_phases(run_id, "incremental")
 
         await _finish_run(run_id, stats)
@@ -1094,110 +1020,13 @@ async def run_full_resolution() -> dict:
         #
         # A destructive from-scratch rebuild is now an explicit opt-in
         # (hard_reset_entities below), never the automatic 12h path.
-        resolver_stats = await _run_phase(
-            run_id, "full_resolution", "resolve_entities", resolve_entities, default={}
-        )
-        stats["entities"] = resolver_stats.get("entities", 0)
-        stats["signals"] = resolver_stats.get("signals", 0)
-
-        # SYNC #31: bridge beeper native ids into native-source links before the
-        # full re-attribution rescan.
-        beeper_stats = await _run_phase(
-            run_id, "full_resolution", "beeper_bridge", bridge_beeper, default={"totals": {}}
-        )
-        stats["beeper_links"] = beeper_stats.get("totals", {}).get("links_created", 0)
-
-        # GAP-4: mint entities for every IG profile with substantive collected
-        # content. Collector-owned maintenance repairs instagram_posts.profile_id.
-        ig_geo_stats = await _run_phase(
-            run_id, "full_resolution", "ig_geo_entities", resolve_ig_geo_entities, default={}
-        )
-        stats["ig_geo_links"] = ig_geo_stats.get("links_created", 0)
-
-        facebook_stats = await _run_phase(
-            run_id, "full_resolution", "facebook_author_entities", resolve_facebook_author_entities, default={}
-        )
-        stats["facebook_links"] = facebook_stats.get("links_created", 0)
-
-        # gap-round-2: mint entities for every Strava athlete with collected
-        # activities (unblocks T5.2 shared-route-origin). Same "create-entity-if-
-        # content" pattern as ig_geo; runs BEFORE the full timeline re-attribution
-        # so Strava blocks + route_similarity see the fresh links.
-        strava_stats = await _run_phase(
-            run_id, "full_resolution", "strava_athlete_entities", resolve_strava_athlete_entities, default={}
-        )
-        stats["strava_links"] = strava_stats.get("links_created", 0)
-
-        # SYNC #35: cross-source identity signals (tg<->wa phone, IG external_url).
-        xsrc_stats = await _run_phase(
-            run_id, "full_resolution", "cross_source_signals", emit_cross_source_signals, default={}
-        )
-        stats["xsrc_signals"] = xsrc_stats.get("rows", 0)
-
         # Full re-attribution rescan, but skip github: its ~7.3M commits are a
-        # hard attribution ceiling (~6 tracked github entities) and dominate the
-        # rescan cost. New github events still arrive via the 2-hourly
-        # incremental (build_timeline(since=last_run)). Override with
-        # FULL_REBUILD_SKIP_SOURCES="" to force a github rescan. (2026-07-10)
-        import os as _os_ir
-        _skip = _os_ir.getenv("FULL_REBUILD_SKIP_SOURCES", "github")
+        # hard attribution ceiling (~6 tracked github entities) and dominate
+        # the rescan cost. Override with FULL_REBUILD_SKIP_SOURCES=""
+        # to force a github rescan. (2026-07-10)
+        _skip = os.getenv("FULL_REBUILD_SKIP_SOURCES", "github")
         skip_sources = {s.strip() for s in _skip.split(",") if s.strip()}
-        timeline_stats = await _run_phase(
-            run_id,
-            "full_resolution",
-            "timeline",
-            lambda: build_timeline(since=None, skip_sources=skip_sources),
-            default={},
-        )
-        stats["events"] = timeline_stats.get("inserted", 0)
-        interaction_stats = await _run_phase(
-            run_id, "full_resolution", "interactions", lambda: build_interaction_graph(since=None), default={}
-        )
-        stats["interactions"] = interaction_stats.get("inserted", 0)
-        proximity_stats = await _run_phase(
-            run_id, "full_resolution", "account_proximity", compute_account_proximity, default={}
-        )
-        stats["account_proximity"] = proximity_stats.get("rows", 0)
-        stats["entity_ranges"] = await _run_phase(
-            run_id, "full_resolution", "entity_event_ranges", update_entity_event_ranges, default=0
-        )
-        text_stats = await _run_phase(
-            run_id, "full_resolution", "lexical_nlp", build_timeline_text_features, default={}
-        )
-        stats["text_features"] = _sum_numeric_stats(text_stats)
-        language_stats = await _run_phase(
-            run_id, "full_resolution", "language_id", _run_language_id_phase, default={}
-        )
-        stats["language_profiles"] = _sum_numeric_stats(language_stats)
-        translation_stats = await _run_phase(
-            run_id, "full_resolution", "translation", _run_translation_phase, default={}
-        )
-        stats["translations"] = _sum_numeric_stats(translation_stats)
-        sentiment_stats = await _run_phase(
-            run_id, "full_resolution", "sentiment_emotion", enrich_timeline_sentiment, default={}
-        )
-        stats["sentiment_features"] = _sum_numeric_stats(sentiment_stats)
-        conversation_stats = await _run_phase(
-            run_id, "full_resolution", "conversation_analytics", build_conversation_analytics, default={}
-        )
-        stats["conversation_threads"] = conversation_stats.get("threads", 0)
-
-        alert_stats = await _run_phase(
-            run_id, "full_resolution", "alerts", run_alerts, default={}
-        )
-        stats["alert_breakdown"] = dict(alert_stats) if isinstance(alert_stats, dict) else {}
-        stats["alerts"] = _sum_numeric_stats(alert_stats)
-
-        # Non-fatal: behavioral profiling scans entities x timeline_events and can
-        # time out under heavy concurrent collector write load. It must not abort
-        # the run before _run_secondary_phases (content/temporal/embeddings/
-        # topical/faces/identity_scoring) — those are the payload. (2026-07-12)
-        await _run_phase(
-            run_id, "full_resolution", "behavioral_profiles", compute_behavioral_profiles
-        )
-
-        # P2-3: all non-fatal secondary phases (shared with run_incremental),
-        # each timed + status-recorded so a persistently failing step is visible.
+        await _run_head_phases(run_id, "full_resolution", stats, since=None, skip_sources=skip_sources)
         await _run_secondary_phases(run_id, "full_resolution")
 
         await _finish_run(run_id, stats)
