@@ -58,3 +58,19 @@ async def test_ensure_schema_lifecycle_defaults_candidate():
         if created_schema:
             await conn.execute("DROP SCHEMA IF EXISTS facetracker CASCADE")
         await conn.close()
+
+
+def test_cluster_lifecycle_allows_matrix(monkeypatch):
+    from src.pipeline.face_clustering import cluster_lifecycle_allows
+
+    monkeypatch.delenv("FACE_CLUSTER_REQUIRE_CONFIRMED", raising=False)
+    assert cluster_lifecycle_allows("candidate") is True
+    assert cluster_lifecycle_allows("confirmed") is True
+    assert cluster_lifecycle_allows(None) is True  # pre-lifecycle rows
+    assert cluster_lifecycle_allows("rejected") is False
+    assert cluster_lifecycle_allows("retired") is False
+
+    monkeypatch.setenv("FACE_CLUSTER_REQUIRE_CONFIRMED", "1")
+    assert cluster_lifecycle_allows("confirmed") is True
+    assert cluster_lifecycle_allows("candidate") is False
+    assert cluster_lifecycle_allows("rejected") is False

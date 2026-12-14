@@ -387,6 +387,20 @@ def _normalized_matrix(emb_texts: list[str]) -> "np.ndarray | None":
     return M / norms
 
 
+def cluster_lifecycle_allows(lifecycle, *, require_confirmed: bool | None = None) -> bool:
+    """SPEC-10 gate: rejected/retired clusters never propagate. Strict mode
+    (FACE_CLUSTER_REQUIRE_CONFIRMED=1) propagates confirmed clusters only;
+    default preserves current behavior for candidate clusters."""
+    state = str(lifecycle or "candidate").lower()
+    if state in ("rejected", "retired"):
+        return False
+    if require_confirmed is None:
+        require_confirmed = os.getenv("FACE_CLUSTER_REQUIRE_CONFIRMED", "0") == "1"
+    if require_confirmed:
+        return state == "confirmed"
+    return True
+
+
 def _passes_purity(cand_emb_text: str, anchors: "np.ndarray | None") -> bool:
     """True if the candidate face is at least _PROPAGATE_MIN_SIM cosine-similar to
     any anchor (already-bridged) face of the dominant entity. Without anchors we
@@ -483,6 +497,16 @@ async def propagate_entity_faces() -> dict:
                 # clusters, because a cluster collision is review context, not
                 # same-person evidence.
                 stats["ambiguous_skipped"] += 1
+                continue
+            try:
+                lifecycle = await conn.fetchval(
+                    "SELECT lifecycle FROM facetracker.face_clusters WHERE cluster_id = $1",
+                    cluster_id,
+                )
+            except Exception:
+                lifecycle = None  # pre-lifecycle schema: legacy allow
+            if not cluster_lifecycle_allows(lifecycle):
+                stats["lifecycle_skipped"] = stats.get("lifecycle_skipped", 0) + 1
                 continue
             entity_id = ents[0][0]
             dominant_updates.append((entity_id, cluster_id))
