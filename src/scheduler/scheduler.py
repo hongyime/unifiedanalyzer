@@ -831,6 +831,8 @@ async def _scheduler_loop(background_tasks: TaskGroup) -> None:
         3600,
         minimum=300,
     )
+    trust_packet_enabled = _env_flag("TRUST_PACKET_ENABLED", "1")
+    trust_packet_hour = _env_int("TRUST_PACKET_HOUR_UTC", 3, minimum=0, maximum=23)
     decision_outbox_interval = _env_int(
         "ANALYZER_DECISION_OUTBOX_INTERVAL_SECONDS",
         900,
@@ -895,6 +897,32 @@ async def _scheduler_loop(background_tasks: TaskGroup) -> None:
             await _run_db_backup_check(when)
         finally:
             backup_running = False
+
+    last_trust_packet_day = None
+    trust_packet_running = False
+
+    async def run_owned_trust_packet(when: datetime) -> None:
+        nonlocal trust_packet_running
+        try:
+            from pathlib import Path
+
+            from src.pipeline.trust_packet import write_trust_packet
+
+            backup_dir = Path(os.getenv("ANALYZER_DB_BACKUP_DIR", "/app/backups/db"))
+            out_path = backup_dir / f"trust-packet-{when:%Y%m%d}.json"
+            pool = get_analyzer_pool()
+            async with pool.acquire() as conn:
+                packet = await write_trust_packet(
+                    conn,
+                    gold_dir=Path("/app/src/eval/gold"),
+                    backup_dir=backup_dir,
+                    out_path=out_path,
+                )
+            logger.info("Trust packet written: %s sha256=%s", out_path, packet["packet_sha256"])
+        except Exception:
+            logger.exception("Trust packet generation failed")
+        finally:
+            trust_packet_running = False
     last_decision_outbox_check: datetime | None = None
     last_recon_bridge_check: datetime | None = None
     last_identity_digest: datetime | None = None
@@ -995,6 +1023,16 @@ async def _scheduler_loop(background_tasks: TaskGroup) -> None:
             backup_running = True
             background_tasks.start_soon(run_owned_backup, now, name="database_backup")
             last_backup_check = now
+
+        if (
+            trust_packet_enabled
+            and not trust_packet_running
+            and _backup_window_open(now, trust_packet_hour)
+            and last_trust_packet_day != now.date()
+        ):
+            trust_packet_running = True
+            background_tasks.start_soon(run_owned_trust_packet, now, name="trust_packet")
+            last_trust_packet_day = now.date()
 
         if (
             last_decision_outbox_check is None

@@ -130,6 +130,12 @@ def main():
     outbox = sub.add_parser("decision-outbox", help="Retry pending audit_log -> decision JSONL writes")
     outbox.add_argument("--limit", type=int, default=100, help="Maximum pending rows to retry")
     outbox.add_argument("--json", action="store_true", help="Print machine-readable JSON")
+    trust_packet = sub.add_parser("trust-packet", help="Write a replayable trust packet (SPEC-14)")
+    trust_packet.add_argument("--gold-dir", default="/app/src/eval/gold")
+    trust_packet.add_argument("--backup-dir", default="/app/backups/db")
+    trust_packet.add_argument("--out", default=None,
+                              help="Output JSON path (default: <backup-dir>/trust-packet-YYYYMMDD.json)")
+    trust_packet.add_argument("--json", action="store_true", help="Print machine-readable JSON")
     merge_rev = sub.add_parser(
         "merge-decision-reverse",
         help="Reverse a recorded merge decision (SPEC-01): restores loser entities + link membership",
@@ -517,6 +523,32 @@ def main():
             except ValueError as e:
                 print(f"error: {e}", file=sys.stderr)
                 raise SystemExit(1) from e
+            finally:
+                await close_pools()
+
+        asyncio.run(_run())
+
+    elif args.command == "trust-packet":
+        from datetime import datetime, timezone
+        from pathlib import Path
+
+        from src.db.connection import init_pools, close_pools, get_analyzer_pool
+        from src.pipeline.trust_packet import write_trust_packet
+
+        async def _run():
+            await init_pools(apply_schema_ddl=False)
+            try:
+                backup_dir = Path(args.backup_dir)
+                out_path = Path(args.out) if args.out else backup_dir / f"trust-packet-{datetime.now(timezone.utc):%Y%m%d}.json"
+                pool = get_analyzer_pool()
+                async with pool.acquire() as conn:
+                    packet = await write_trust_packet(
+                        conn, gold_dir=Path(args.gold_dir), backup_dir=backup_dir, out_path=out_path
+                    )
+                if args.json:
+                    print(json.dumps(packet, indent=2, sort_keys=True))
+                else:
+                    print(f"trust packet -> {out_path} sha256={packet['packet_sha256']}")
             finally:
                 await close_pools()
 
