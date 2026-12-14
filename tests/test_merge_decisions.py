@@ -54,6 +54,7 @@ async def test_converge_records_decision_and_reversal_restores_links():
         pytest.skip("Analyzer DB not reachable")
 
     handle = f"gold{uuid.uuid4().hex[:10]}"
+    rec1, rec2 = f"tl-{handle}-1", f"tl-{handle}-2"
     await init_pools(apply_schema_ddl=False)
     conn = await asyncpg.connect(_ANALYZER_URL, timeout=5.0)
     e1 = e2 = None
@@ -68,6 +69,14 @@ async def test_converge_records_decision_and_reversal_restores_links():
             "INSERT INTO entity_platform_links (entity_id, source, platform_id, platform_username) VALUES ($1::uuid,'x',$2,$3)",
             e2, f"x-{handle}", handle.upper(),
         )
+        from src.pipeline.timeline_builder import ensure_timeline_partitions
+
+        await ensure_timeline_partitions()
+        for ent, rec in ((e1, rec1), (e2, rec2)):
+            await conn.execute(
+                "INSERT INTO timeline_events (entity_id, source, event_type, source_record_id, occurred_at) VALUES ($1::uuid,'instagram','post',$2,NOW())",
+                ent, rec,
+            )
         stats = await converge_deterministic_pairs(limit=1000)
         assert stats["handles_converged"] >= 1
 
@@ -79,6 +88,12 @@ async def test_converge_records_decision_and_reversal_restores_links():
             handle,
         )
         assert decision is not None and decision["survivor_id"] == survivor
+        # Both timeline artifacts were retargeted to the survivor at merge.
+        for rec in (rec1, rec2):
+            owner = await conn.fetchval(
+                "SELECT entity_id::text FROM timeline_events WHERE source_record_id=$1", rec
+            )
+            assert owner == survivor
 
         from src.db.connection import get_analyzer_pool
 
@@ -92,6 +107,17 @@ async def test_converge_records_decision_and_reversal_restores_links():
             "SELECT count(*) FROM entity_platform_links WHERE entity_id=$1::uuid", loser
         )
         assert loser_links == 1
+        assert result["artifacts_restored"] >= 1
+        loser_rec = rec1 if loser == e1 else rec2
+        survivor_rec = rec2 if loser == e1 else rec1
+        owner_loser = await conn.fetchval(
+            "SELECT entity_id::text FROM timeline_events WHERE source_record_id=$1", loser_rec
+        )
+        owner_survivor = await conn.fetchval(
+            "SELECT entity_id::text FROM timeline_events WHERE source_record_id=$1", survivor_rec
+        )
+        assert owner_loser == loser
+        assert owner_survivor == survivor
         assert await conn.fetchval(
             "SELECT reversed_at IS NOT NULL FROM merge_decisions WHERE id=$1::uuid", decision["id"]
         )
@@ -99,6 +125,9 @@ async def test_converge_records_decision_and_reversal_restores_links():
             with pytest.raises(ValueError, match="already reversed"):
                 await reverse_merge_decision(pconn, decision["id"])
     finally:
+        await conn.execute(
+            "DELETE FROM timeline_events WHERE source_record_id IN ($1, $2)", rec1, rec2
+        )
         await conn.execute("DELETE FROM merge_decisions WHERE handle=$1", handle)
         for e in (e1, e2):
             if e:
