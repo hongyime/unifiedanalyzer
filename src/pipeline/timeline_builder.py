@@ -6,6 +6,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from src.db.connection import get_analyzer_pool, get_collector_pool
+from src.pipeline.source_runs import record_source_run
 
 logger = logging.getLogger(__name__)
 
@@ -793,9 +794,33 @@ async def build_timeline(
         "by_source": {},
     }
 
+    async def _record_source(source_name, status, started_at, processed, inserted_before, error=None):
+        # SPEC-04: terminal record per source. Recording must never kill the build.
+        try:
+            async with analyzer.acquire() as _conn:
+                await record_source_run(
+                    _conn,
+                    phase="timeline",
+                    source=source_name,
+                    status=status,
+                    started_at=started_at,
+                    duration_ms=int((datetime.now(timezone.utc) - started_at).total_seconds() * 1000),
+                    processed=processed,
+                    inserted=max(0, stats["inserted"] - inserted_before),
+                    error=error,
+                )
+        except Exception:
+            logger.warning("source_run_status write failed for %s", source_name, exc_info=True)
+
     for pq in PLATFORM_QUERIES:
+        _srs_started = datetime.now(timezone.utc)
+        _srs_inserted_before = stats["inserted"]
         if pq["source"] in skip_sources:
             stats["skipped_tables"].append(f"{pq['source']}/{pq['event_type']} (skip_sources)")
+            await _record_source(
+                f"{pq['source']}/{pq['event_type']}", "skipped", _srs_started, 0,
+                _srs_inserted_before, error="skip_sources",
+            )
             continue
         if only_sources and pq["source"] not in only_sources:
             continue
@@ -936,6 +961,11 @@ async def build_timeline(
                     "unresolved": unresolved_count,
                     "skipped_invalid_time": invalid_time_count,
                 }
+                await _record_source(
+                    source_name,
+                    "budget_truncated" if source_name in stats.get("budget_truncated", []) else ("empty" if row_count == 0 else "ok"),
+                    _srs_started, row_count, _srs_inserted_before,
+                )
                 logger.info(
                     "Timeline %s: %d rows processed (%d attributed, %d unresolved) [keyset]",
                     source_name,
@@ -1029,9 +1059,17 @@ async def build_timeline(
                             unresolved_count,
                         )
 
+            await _record_source(
+                source_name,
+                "empty" if row_count == 0 else "ok",
+                _srs_started, row_count, _srs_inserted_before,
+            )
         except (Exception, asyncio.CancelledError) as e:
             logger.warning("Skipping %s: %s", source_name, e)
             stats["skipped_tables"].append(source_name)
+            await _record_source(
+                source_name, "failed", _srs_started, 0, _srs_inserted_before, error=str(e),
+            )
             if isinstance(e, asyncio.CancelledError):
                 raise  # propagate shutdown — do not swallow cancellation
 

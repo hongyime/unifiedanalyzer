@@ -310,6 +310,23 @@ CREATE TABLE IF NOT EXISTS run_phase_status (
 );
 CREATE INDEX IF NOT EXISTS idx_run_phase_status_phase ON run_phase_status(phase, created_at DESC);
 
+-- SPEC-04: one terminal record per (phase run x source). Completion SLOs
+-- exclude status='skipped' (explicitly ineligible, e.g. skip_sources).
+CREATE TABLE IF NOT EXISTS source_run_status (
+    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    phase       VARCHAR(64) NOT NULL,
+    source      VARCHAR(255) NOT NULL,
+    status      VARCHAR(20) NOT NULL,   -- ok | empty | budget_truncated | failed | skipped
+    started_at  TIMESTAMP WITH TIME ZONE NOT NULL,
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    processed   INTEGER NOT NULL DEFAULT 0,
+    inserted    INTEGER NOT NULL DEFAULT 0,
+    error       TEXT,
+    created_at  TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_source_run_status_source
+    ON source_run_status(phase, source, started_at DESC);
+
 CREATE TABLE IF NOT EXISTS notification_audit (
     id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     channel             VARCHAR(30) NOT NULL DEFAULT 'telegram',
