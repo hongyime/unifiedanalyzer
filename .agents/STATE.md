@@ -94,6 +94,68 @@ Bryan-approved 10-phase plan: `.agents/handoffs/2026-10-14-unifiedanalyzer-final
 - Scheduler restart pending: an incremental run was still active at last check;
   restart only when no run is active, then verify next run/RestartCount/ledger.
 
+## 2026-12-13 competitive-upgrade research (Cairn proj_004)
+- Proposal: `docs/research/05-competitive-upgrade-proposal-2026-12-13.md`;
+  raw harvest: `docs/research/04-unifiedanalyzer-cairn-harvest-2026-12-13.md`
+  (E14 copy: `C:\Users\bryan\Projects\theprawnresearch\docs\research\04-...md`).
+  Re-grounded locally: 43/43 cited files exist, 69/69 URLs HTTP 200, licenses/
+  archival verified via GitHub API. No code edited. Cairn bootstrap wedged
+  ~35min; category intents declared directly (i002-i005), concluded ~76min.
+- Verified findings needing Bryan decision: InsightFace shipped model weights
+  are non-commercial-only (code MIT) — no license gate in repo; face API auth
+  (`src/face/api/auth.py`) still unwired (face_mount TODO F4); dead
+  `src/face/discovery/*`+`main.py` (2,355 lines, compose-unreachable);
+  4 README-linked docs missing; `pyproject.toml` is an empty root-owned
+  directory. Top proposal items: phase registry, FAISS snapshot+auth+license
+  gate, reversible merge ledger, per-source SLO seam, media manifests.
+
+## 2026-12-13 analyzer reset executed (R1–R5, Bryan-approved)
+- Specs for all 17 items: `docs/research/06-specs-17-items-2026-12-13.md` (DRAFT).
+- R1 exports: `/home/bryan/reset-exports-20261213/` — identity_labels 2,418 rows,
+  calibration pairs 4,158, audit_log 82, decisions JSONL copied. R5 dump:
+  `analyzer-reset-20261213.dump` 2,693,591,204 B, pg_restore -l exit 0
+  (6,342 entries), sha256 prefix b774da80db59a620. Keep dump until first
+  post-wipe full_resolution completes + ledger green.
+- R2 stops in order, no run was active. R3: analyzer DB dropped/recreated
+  (11 GB → 7.5 MB), derived pdf/video caches already empty, calibration
+  joblib deleted (retrainable from R1 labels); model weights kept incl.
+  InsightFace `buffalo_l` pack under faces/models (SPEC-09 T0 license gate
+  now urgent: buffalo_l = InsightFace open models, non-commercial-only terms).
+- R4 verified: schema (49 tables, pgvector) applied, full_resolution running
+  from 2026-12-13 16:07Z, 32,803 entities within ~2 min, phases ok in
+  sequence, heartbeat fresh. Collector untouched: own postgres container
+  restarts=0, started 2026-12-12, DB 72 GB before and after.
+- Rollback if needed: stop analyzer stack, pg_restore the R5 dump into
+  analyzer DB, start stack. Do not touch collector DB in any rollback.
+
+## 2026-12-14 full-send Step 0 + SPEC-04 executed (Bryan-approved order)
+- Triage: `relationship_intelligence` FK failures (2×) root-caused — signals
+  targeting deleted/merged entities aborted the phase. Fixed in the shared
+  query (EXISTS filter on target entities) + regression test in
+  test_pipeline_db_integration2 (31 passed pre/post verified in test compose).
+- SPEC-16 T1: gold corpus mined into `src/eval/gold/` — 92 human pairs
+  (53+/39−, dashboard decisions) + 2,326 silver auto-positive. Safety-net
+  dir `/home/bryan/reset-exports-20261213` DELETED per Bryan (rebuild
+  verified complete; labels survive in-repo as gold corpus).
+- SPEC-11 T0: docs/analyzer_overview.md restored (condensed), README links
+  fixed (0 dead), pyproject.toml directory replaced with real metadata.
+- SPEC-10: deleted src/face/discovery/*, src/face/main.py, src/face/pipeline/*
+  (compose-unreachable); dead-import tests replaced by
+  test_face_worker_entrypoint_contract (79 passed targeted).
+- SPEC-04 v1: source_run_status table + src/pipeline/source_runs.py +
+  timeline_builder per-source terminal records (ok/empty/budget_truncated/
+  failed/skipped). tests/test_source_runs.py green. NOTE: 3 pre-existing
+  resolve_entities integration failures in single-DB test compose
+  (collection_targets collector table absent) — unrelated, env-only.
+- buffalo_l: Bryan accepted 2026-12-14 non-commercial use (SPEC-09 updated).
+- Supabase Dec-14: readiness supabase_populated ok, ready_to_export=0.
+- Remaining full-send queue: SPEC-11 registry, SPEC-01 ledger (+label
+  reimport), SPEC-03/15 enrichment queue, SPEC-12 metrics, SPEC-08 media
+  manifests, SPEC-09 FAISS snapshot+auth, SPEC-10 lifecycle, SPEC-05
+  retrieval, SPEC-07 graph-NL validator, SPEC-02 calibration gate,
+  SPEC-13 drills, SPEC-14/17 spikes. Deploy restart of scheduler needed
+  when idle to load bind-mounted src changes + new schema table.
+
 ## Next
 1. Restart scheduler + analyzer only when no `analysis_runs` row is running;
    confirm RestartCount, next incremental/full completes, ledger Airbnb/Bluesky/Recon
