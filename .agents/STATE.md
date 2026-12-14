@@ -156,7 +156,16 @@ Bryan-approved 10-phase plan: `.agents/handoffs/2026-10-14-unifiedanalyzer-final
   (78/656/491/1212 rows) against the stale-target data that FK-aborted it
   twice on 12-13, source_run_status recorder+SLO OK (test row cleaned),
   health ok. last_sync.txt left uncommitted (pre-existing unrelated mod).
-- Remaining full-send queue: SPEC-11 registry, SPEC-01 ledger (+label
+- Batch 2a pushed 2026-12-14: b85cffc refactor(registry) SPEC-11 (70-phase
+  registry, characterization tests, runner head sequences generated; 169
+  passed targeted, only pre-existing collection_targets env failures),
+  32a4d56 feat(metrics) SPEC-12 (SLO+phase-failure gauges, label escaping;
+  test caught+fixed released-conn bug). Analyzer restarted: /api/metrics
+  live showing SPEC-04 rows already flowing from the 01:02 incremental
+  (e.g. facebook/CONTENT_PUBLISHED completion 0.0 — watch it).
+  SCHEDULER RESTART PENDING idle window: registry code loads on next
+  scheduler restart (running incremental from 01:02Z left undisturbed).
+- Remaining full-send queue: SPEC-01 ledger (+label
   reimport), SPEC-03/15 enrichment queue, SPEC-12 metrics, SPEC-08 media
   manifests, SPEC-09 FAISS snapshot+auth, SPEC-10 lifecycle, SPEC-05
   retrieval, SPEC-07 graph-NL validator, SPEC-02 calibration gate,
