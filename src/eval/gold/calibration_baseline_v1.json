@@ -1,0 +1,16 @@
+{
+  "corpus": "src/eval/gold/identity_human_v1.jsonl",
+  "metrics": {
+    "fn": 4,
+    "fp": 8,
+    "n": 92,
+    "positives": 53,
+    "precision": 0.8596,
+    "recall": 0.9245,
+    "tn": 31,
+    "tp": 49
+  },
+  "note": "Calibrated model ships only if held-out precision >= baseline + 0.02 at recall >= baseline - 0.01 (SPEC-02).",
+  "rule": "any of ['username_exact', 'phone_match', 'whatsapp_phone', 'cross_platform_link'] > 0",
+  "verdict": "baseline_recorded"
+}
