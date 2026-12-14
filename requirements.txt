@@ -19,11 +19,10 @@ PyMuPDF>=1.24
 opencv-python-headless>=4.9
 onnxruntime>=1.17
 
-# ── facetracker face engine (merge Stage 0 — see docs/facetracker_merge_plan.md)
-# Vendored into src/face/. Scope is collector media only (D3), so the vendored
-# drive discovery/ and DeepSORT tracker modules are currently UNUSED and will be
-# pruned (along with their deps: watchdog, deep-sort-realtime, aiofiles) in a
-# later stage. Deps below are the ones the collector-media face path needs.
+# ── facetracker face engine (merge Stage 0 — see docs/analyzer_overview.md)
+# Vendored into src/face/. Scope is collector media only (D3). The vendored
+# drive discovery/ and DeepSORT modules were pruned 2026-12-14 (SPEC-10);
+# deps below are the ones the collector-media face path needs.
 sqlalchemy>=2.0.0
 pgvector>=0.2.0
 psycopg2-binary>=2.9.9

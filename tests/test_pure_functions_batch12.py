@@ -5,7 +5,6 @@ Covers previously untested modules with no DB or I/O:
 - pipeline.run_reporting: production_run_types, probe_phase_names,
   is_production_run_type, is_probe_phase_name
 - pipeline.data_quality_ledger: _configured_sources, _iso, _max_dt, _age_seconds
-- face.discovery.scanner: FileRecord.to_dict
 """
 from __future__ import annotations
 
@@ -176,42 +175,3 @@ class TestDataQualityAgeSeconds:
         assert result is not None
         assert result >= 100
 
-
-# ---------------------------------------------------------------------------
-# face.discovery.scanner: FileRecord.to_dict
-# ---------------------------------------------------------------------------
-
-class TestFileRecord:
-    def _make(self, **kw):
-        from src.face.discovery.scanner import FileRecord
-        defaults = dict(path="/mnt/c/photo.jpg", size=1024, mtime=1700000000.0,
-                        extension=".jpg", drive_type="local", source_root="/mnt/c")
-        defaults.update(kw)
-        return FileRecord(**defaults)
-
-    def test_to_dict_has_all_keys(self):
-        record = self._make()
-        d = record.to_dict()
-        for key in ("path", "size", "mtime", "extension", "drive_type", "source_root"):
-            assert key in d
-
-    def test_to_dict_values_match(self):
-        record = self._make(path="/img.jpg", size=2048, extension=".jpg")
-        d = record.to_dict()
-        assert d["path"] == "/img.jpg"
-        assert d["size"] == 2048
-        assert d["extension"] == ".jpg"
-
-    def test_default_drive_type(self):
-        from src.face.discovery.scanner import FileRecord
-        record = FileRecord(path="/x.jpg", size=100, mtime=0.0, extension=".jpg")
-        assert record.drive_type == "local"
-
-    def test_default_source_root_empty(self):
-        from src.face.discovery.scanner import FileRecord
-        record = FileRecord(path="/x.jpg", size=100, mtime=0.0, extension=".jpg")
-        assert record.source_root == ""
-
-    def test_custom_drive_type(self):
-        record = self._make(drive_type="usb")
-        assert record.to_dict()["drive_type"] == "usb"

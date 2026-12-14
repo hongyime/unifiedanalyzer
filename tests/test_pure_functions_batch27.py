@@ -3,7 +3,6 @@ Pure-function tests — batch 27.
 
 Covers previously untested modules with no DB or I/O:
 - face.utils.connectivity: ConnectivityGuard constructor/initial state
-- face.discovery.watcher: FileEventHandler._should_process
 - api.routes.entity_actions: Pydantic models (MergeRequest, DismissMatchRequest,
   WatchRequest, RelationshipDecisionRequest, LocationDecisionRequest,
   MediaPersonDecisionRequest, SourceConfidenceRequest)

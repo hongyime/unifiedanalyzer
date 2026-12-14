@@ -3,7 +3,6 @@ Pure-function tests — batch 28.
 
 Covers previously untested modules with no DB or I/O:
 - api.face_mount: _FACE_ROUTE_MODULES constant, mount_face_api signature
-- face.discovery.onedrive: OneDriveHandler.is_onedrive_path
 - face.storage.outbox: serialize_embedding, deserialize_embedding
 """
 from __future__ import annotations
@@ -29,53 +28,6 @@ class TestFaceMountConstants:
     def test_mount_face_api_callable(self):
         from src.api.face_mount import mount_face_api
         assert callable(mount_face_api)
-
-
-# ---------------------------------------------------------------------------
-# face.discovery.onedrive: OneDriveHandler.is_onedrive_path
-# ---------------------------------------------------------------------------
-
-class TestOneDriveIsPath:
-    def _h(self):
-        from src.face.discovery.onedrive import OneDriveHandler
-        from src.face.config import Settings
-        # Use model_construct to avoid .env loading and mkdir side effects
-        cfg = Settings.model_construct(
-            face_storage_root="/tmp/faces",
-            supported_images=".jpg",
-            supported_raw=".cr2",
-            supported_videos=".mp4",
-            onedrive_enabled=False,  # prevents mkdir
-            onedrive_download_timeout=30,
-            onedrive_max_retries=3,
-            onedrive_revert_verify=True,
-            onedrive_multi_detect=True,
-        )
-        return OneDriveHandler(cfg)
-
-    def test_onedrive_path_detected(self):
-        h = self._h()
-        assert h.is_onedrive_path("/Users/alice/OneDrive/photo.jpg") is True
-
-    def test_skydrive_path_detected(self):
-        h = self._h()
-        assert h.is_onedrive_path("/skydrive/docs/file.docx") is True
-
-    def test_regular_path_not_onedrive(self):
-        h = self._h()
-        assert h.is_onedrive_path("/media/photo.jpg") is False
-
-    def test_empty_path_not_onedrive(self):
-        h = self._h()
-        assert h.is_onedrive_path("") is False
-
-    def test_case_insensitive(self):
-        h = self._h()
-        assert h.is_onedrive_path("/ONEDRIVE/file.jpg") is True
-
-    def test_windows_backslash_path(self):
-        h = self._h()
-        assert h.is_onedrive_path("C:\\Users\\alice\\OneDrive\\photo.jpg") is True
 
 
 # ---------------------------------------------------------------------------
@@ -128,3 +80,4 @@ class TestDeserializeEmbedding:
         b = np.zeros(512, dtype=np.float32).tobytes()
         result = deserialize_embedding(b)
         assert np.all(result == 0.0)
+
