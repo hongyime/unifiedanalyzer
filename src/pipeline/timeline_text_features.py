@@ -59,6 +59,9 @@ def build_feature_record(row: Mapping[str, Any], *, max_chars: int = 8000) -> di
 
 
 async def build_timeline_text_features(batch_size: int = 500, max_events: int | None = None) -> dict:
+    from src.pipeline.retrieval_contract import CANDIDATE_K
+
+    batch_size = max(1, min(int(batch_size), CANDIDATE_K))
     if max_events is None:
         max_events = _env_int("TEXT_FEATURES_BATCH_PER_RUN", 5000)
 

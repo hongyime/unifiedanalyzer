@@ -120,6 +120,7 @@ async def emit_topical_similarity_signals() -> dict:
     """
     import numpy as np
     from src.db.connection import get_analyzer_pool
+    from src.pipeline.retrieval_contract import CANDIDATE_K, OUTPUT_N
 
     # 0.95 default (raised from 0.85 on 2026-07-12): multilingual-e5-small
     # centroids of entity timelines cluster tightly (generic social-media text),
@@ -127,9 +128,10 @@ async def emit_topical_similarity_signals() -> dict:
     # ~46k weak topical signals. 0.95 keeps only the most topically-aligned ~7%
     # (~5k), where this weak (0.15) corroborating signal is actually meaningful.
     threshold = float(os.getenv("TOPICAL_SIMILARITY_THRESHOLD", "0.95") or 0.95)
-    max_events = int(os.getenv("TOPICAL_MAX_EVENTS_PER_ENTITY", "200") or 200)
+    max_events = min(int(os.getenv("TOPICAL_MAX_EVENTS_PER_ENTITY", "200") or 200), CANDIDATE_K)
     # Keep only each entity's k nearest topical neighbours (0 disables).
-    max_pairs_per_entity = int(os.getenv("TOPICAL_MAX_PAIRS_PER_ENTITY", "3") or 0)
+    _raw_pairs = int(os.getenv("TOPICAL_MAX_PAIRS_PER_ENTITY", "3") or 0)
+    max_pairs_per_entity = min(_raw_pairs, OUTPUT_N) if _raw_pairs > 0 else 0
 
     stats = {
         "entities_scanned": 0,
