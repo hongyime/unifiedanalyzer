@@ -438,8 +438,18 @@ class BatchedFAISSIndex:
         
         try:
             faiss.write_index(self.live_index, str(temp_path))
-            # Atomic rename
-            temp_path.replace(self.live_path)
+            # SPEC-09: publish through the verified snapshot path so the
+            # on-disk index always has a matching manifest (or none/new
+            # index with stale manifest fails verification closed on load).
+            from src.face.snapshot import build_manifest, publish_snapshot
+
+            manifest = build_manifest(
+                temp_path,
+                model_id="buffalo_l",
+                dim=int(getattr(self, "dimension", 512) or 512),
+                count=int(self.live_index.ntotal),
+            )
+            publish_snapshot(temp_path, self.live_path, manifest)
         except Exception as e:
             logger.error(f"Error saving FAISS index: {e}")
             try:

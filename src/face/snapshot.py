@@ -28,6 +28,11 @@ APPROVED_MODELS: dict[str, dict] = {
         "approved": True,
         "basis": "non-commercial personal deployment accepted by Bryan 2026-12-14",
     },
+    "buffalo_m": {
+        "license": "InsightFace open models: non-commercial research only",
+        "approved": True,
+        "basis": "same buffalo pack family + non-commercial basis as buffalo_l (2026-12-14)",
+    },
     "face_detection_yunet_2023mar": {
         "license": "OpenCV Zoo model (already deployed)",
         "approved": True,
