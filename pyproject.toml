@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "unifiedanalyzer"
+version = "0.1.0"
+description = "Personal OSINT analysis engine: entity resolution, timeline, media and face analysis over unifiedcollector data"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.11"
+
+# Runtime dependencies are canonical in requirements.txt (services run from
+# the Docker image / bind-mounted src, not from an installed wheel).
+# This file exists so packaging metadata is valid; keep it minimal.
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

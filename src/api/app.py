@@ -178,7 +178,7 @@ _DEFERRED_ROUTE_MODULES: tuple[tuple[str, str | None], ...] = (
 for module_path, prefix in _CORE_ROUTE_MODULES:
     _include_router(module_path, prefix=prefix)
 
-# Face engine API (merge Stage 4 — docs/facetracker_merge_plan.md §7) is mounted
+# Face engine API (merge Stage 4 — docs/analyzer_overview.md (Media and faces)) is mounted
 # after core startup. Face route imports load FAISS/OpenCV and can take tens of
 # seconds on this host, so core health/readiness must not wait on them.
 

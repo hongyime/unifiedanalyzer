@@ -8,7 +8,7 @@ backfill the entire 120k-item backlog in one sitting.
                                    cross_platform_link/shared_website reuse
   6C.2 extract_pdf_images()  — PDF embedded images, feeds 6B/6D/6F
 
-See docs/media_analysis_plan.md for the full spec. Tier 1 (6D/6F/6H) lives in
+See docs/analyzer_overview.md for the full spec. Tier 1 (6D/6F/6H) lives in
 src/pipeline/media_analysis_tier1.py.
 """
 import asyncio

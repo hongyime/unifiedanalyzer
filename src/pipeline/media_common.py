@@ -1,7 +1,7 @@
 """
 Phase 6: shared helpers for media content analysis.
 
-See docs/media_analysis_plan.md for the full spec. Used by
+See docs/analyzer_overview.md for the full spec. Used by
 src/pipeline/media_analysis.py (Tier 0: 6A/6B/6C/6C.2) and
 src/pipeline/media_analysis_tier1.py (Tier 1: 6D/6F/6H).
 """

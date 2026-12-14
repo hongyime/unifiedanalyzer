@@ -193,7 +193,7 @@ class Settings(BaseSettings):
     def database_url(self) -> str:
         """PostgreSQL URL for the face engine's SQLAlchemy layer.
 
-        MERGE (docs/facetracker_merge_plan.md): the facetracker tables now live
+        MERGE (docs/analyzer_overview.md): the facetracker tables now live
         in the `facetracker` schema inside the unified analyzer DB, not the old
         standalone :5433 instance. So prefer ANALYZER_DATABASE_URL when set,
         rewritten to the sync psycopg2 driver (localhost -> 127.0.0.1 to hit

@@ -172,7 +172,7 @@ class Database:
         # MERGE: face tables live in the FACE_DB_SCHEMA schema inside the unified
         # analyzer DB. Set search_path so unqualified ORM queries (Face/Image/
         # Identity) resolve there. Mirrors src/face_worker.py's engine options.
-        # See docs/facetracker_merge_plan.md.
+        # See docs/analyzer_overview.md.
         schema = os.getenv("FACE_DB_SCHEMA", "facetracker")
         self.engine = create_engine(
             self.database_url,

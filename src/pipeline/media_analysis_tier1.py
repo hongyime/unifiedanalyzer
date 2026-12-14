@@ -14,7 +14,7 @@ downloaded ONNX face models.
   6H  extract_video_frames()  — ffmpeg sparse keyframes (personal-comms
                                   video only), feeds 6B/6D/6F
 
-See docs/media_analysis_plan.md for the full spec.
+See docs/analyzer_overview.md for the full spec.
 """
 import asyncio
 import json
@@ -71,7 +71,7 @@ def _drive_available() -> bool:
 
 # ── 6D: OCR text extraction ──
 
-# Priority order per docs/media_analysis_plan.md: high text-density sources
+# Priority order per docs/analyzer_overview.md: high text-density sources
 # first (search/website screenshots, telegram photos), then PDF-embedded
 # images / video frames from 6C.2 / 6H, then everything else (lemon8 last —
 # largest volume, lowest signal density). Each list below has no overlapping

@@ -247,10 +247,8 @@ and served by the `analyzer` service.
 
 ## Docs
 
-- [`docs/analyzer_overview.md`](docs/analyzer_overview.md) — **full system walkthrough** (start here for depth).
-- [`docs/media_analysis_plan.md`](docs/media_analysis_plan.md) — Phase-6 media analysis design.
-- [`docs/storage_drive_plan.md`](docs/storage_drive_plan.md) — storage layout (derived artifacts on Z:).
-- [`docs/facetracker_merge_plan.md`](docs/facetracker_merge_plan.md) — historical: how the facetracker face engine was merged in (the standalone facetracker stack is now retired/wiped).
+- [`docs/analyzer_overview.md`](docs/analyzer_overview.md) — **full system walkthrough** (start here for depth; includes the former Phase-6 media analysis design, storage layout, and facetracker merge notes).
+- [`docs/collector-contract.md`](docs/collector-contract.md) — collector↔analyzer table contract.
 
 ## License
 

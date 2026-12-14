@@ -1,6 +1,6 @@
 """Media analysis browser API.
 
-Phase 6 (docs/media_analysis_plan.md) populated the `media_analysis` table —
+Phase 6 (docs/analyzer_overview.md) populated the `media_analysis` table —
 OCR/PDF text, EXIF GPS, perceptual hashes, face embeddings — but there was no
 way to look at any of it. These endpoints back the dashboard's Media page:
 

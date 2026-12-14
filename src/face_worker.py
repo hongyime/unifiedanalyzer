@@ -3,7 +3,7 @@
 Runs the vendored facetracker face engine (src/face/) against the UNIFIED
 unifiedanalyzer Postgres database. All facetracker tables live in the
 `facetracker` schema (via search_path), namespaced away from the analyzer's
-own public tables — see docs/facetracker_merge_plan.md.
+own public tables — see docs/analyzer_overview.md.
 
 Stage 1 (this file, now): ensure the schema + pgvector + create the tables
 (images / faces / identities / face_identity_map / faiss_outbox) from the
@@ -894,7 +894,7 @@ def ingest_video_frames(limit: int = 20, tracked_only: bool = False) -> dict:
 
 def loop(batch: int, interval: int) -> None:
     """Run ingest_collector_media in a continuous loop (the intended end-state:
-    a separate long-running worker process, see docs/facetracker_merge_plan.md §6).
+    a separate long-running worker process, see docs/analyzer_overview.md (Media and faces)).
 
     Each tick indexes up to `batch` un-indexed collector images, then sleeps
     `interval` seconds. Idempotent + resumable (ingest dedupes by file_path), so

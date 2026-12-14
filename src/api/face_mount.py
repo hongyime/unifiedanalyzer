@@ -1,6 +1,6 @@
 """Mount the vendored facetracker face API under the analyzer app (Stage 4).
 
-docs/facetracker_merge_plan.md §7: surface the face engine's endpoints under
+docs/analyzer_overview.md (Media and faces): surface the face engine's endpoints under
 `/api/face/*` in the unified analyzer API, instead of running facetracker's
 standalone FastAPI + operations-dashboard.
 
