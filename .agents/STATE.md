@@ -228,15 +228,15 @@ Bryan-approved 10-phase plan: `.agents/handoffs/2026-10-14-unifiedanalyzer-final
   on /face* (VITE_FACE_API_TOKEN baked, gitignored env files), API_TOKEN set
   in root .env, dist rebuilt, analyzer recreated — LIVE verified no-token 401 /
   with-token 200 on /api/face/stats. Targeted tests 19 passed. backup_restorable
-  flipped OK (readiness). SCHEDULER RESTART STILL DEFERRED: 14:00 incremental
-  still running at deploy check (now on Batch3 code; merge_decisions=2,
-  media_stage_runs=2 populating live) — Batch4/5 scheduler code (dedupe/RSS/
-  reaper/artifacts/caps/gating) loads at next idle restart; facebook scheduled
-  proof pending that restart + next timeline phase (exec proof already done).
-- Remaining: scheduler restart at next idle window (single action, loads
-  Batch4+5); SPEC-06 build per spike GO; SPEC-14 packet scheduling/automation;
-  SPEC-02 dual review of the 108 queue (Bryan); watch facebook completion +
-  enrichment_jobs population in readiness/metrics.
+  flipped OK (readiness). SCHEDULER RESTARTED 15:35Z after superseding the
+  14:00 incremental (marked failed; redo delta-only): new incremental running
+  under Batch4/5 code — timeline ok, facebook/CONTENT_PUBLISHED ok (107
+  inserted, RSS 322.5MB recorded), dedupe/existing-key fix proven in scheduled
+  runs. merge_decisions=2 and media_stage_runs=2 populated under Batch3 code.
+- Remaining: SPEC-06 build per spike GO (volume-based corroboration);
+  SPEC-14 packet scheduling/automation; SPEC-02 dual review of the 108 queue
+  (Bryan); watch enrichment_jobs population + facebook completion trend in
+  readiness/metrics. Scheduler restart DONE 15:35Z (see above).
 
 ## Next
 1. Restart scheduler + analyzer only when no `analysis_runs` row is running;
