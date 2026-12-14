@@ -156,6 +156,9 @@ def _get_cached_face_detector(
         os.getenv("FACE_ONNX_THREADS", "0"),
     )
     key = (model_name, tuple(providers), root, thresholds)
+    from src.face.snapshot import check_model_license
+
+    check_model_license(model_name)
     detector = _VIDEO_FACE_DETECTOR if video else _IMAGE_FACE_DETECTOR
     cached_key = _VIDEO_FACE_DETECTOR_KEY if video else _IMAGE_FACE_DETECTOR_KEY
     if detector is not None and cached_key == key:

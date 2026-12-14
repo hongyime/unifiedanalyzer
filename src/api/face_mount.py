@@ -16,8 +16,9 @@ CAVEATS / TODO (handoff — next agent):
     shared read-only FAISS handle or a worker RPC.                      # TODO(F4)
   * No faces exist until collector source media is restored (task B1) and the
     re-index (R6) runs — these endpoints return zeros/empty until then.
-  * Face API auth (src/face/api/auth.py) is NOT wired here yet.         # TODO(F4)
-  * Frontend Faces/Identities page still to be added.                   # TODO(F4)
+  * Face API auth (src/face/api/auth.py require_token) is wired as a router
+    dependency below; it is a no-op until API_TOKEN is configured.
+  * Frontend Faces page (frontend/src/pages/Faces.tsx) exists.
 """
 import logging
 
@@ -35,6 +36,16 @@ def mount_face_api(app, prefix: str = "/api/face") -> list[str]:
     Guarded end-to-end: any import/wiring failure is logged and swallowed so a
     face-side problem can never block analyzer API startup.
     """
+    try:
+        from fastapi import Depends
+
+        from src.face.api.auth import require_token
+
+        auth_dependencies = [Depends(require_token)]
+    except Exception:
+        logger.warning("face API auth dependency unavailable; mounting without it")
+        auth_dependencies = None
+
     mounted: list[str] = []
     for name in _FACE_ROUTE_MODULES:
         try:
@@ -43,7 +54,10 @@ def mount_face_api(app, prefix: str = "/api/face") -> list[str]:
             if router is None:
                 logger.warning("face route module %s has no `router`; skipping", name)
                 continue
-            app.include_router(router, prefix=prefix, tags=["face"])
+            include_kwargs = {"prefix": prefix, "tags": ["face"]}
+            if auth_dependencies:
+                include_kwargs["dependencies"] = auth_dependencies
+            app.include_router(router, **include_kwargs)
             mounted.append(name)
         except Exception:  # pragma: no cover - defensive
             logger.exception("face route module %s failed to mount; skipping", name)
