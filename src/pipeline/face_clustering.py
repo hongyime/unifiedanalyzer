@@ -133,9 +133,17 @@ async def _ensure_schema(conn) -> None:
             cluster_id          INTEGER PRIMARY KEY,
             size                INTEGER NOT NULL,
             dominant_entity_id  UUID,
+            lifecycle           VARCHAR(20) NOT NULL DEFAULT 'candidate',
             created_at          TIMESTAMPTZ DEFAULT NOW()
         )
     """)
+    # SPEC-10: candidate -> confirmed/rejected/retired lifecycle. Existing
+    # clusters default to 'candidate' until a reviewer/confirmed path sets
+    # them; downstream confirmed-only gating builds on this column.
+    await conn.execute(
+        "ALTER TABLE facetracker.face_clusters "
+        "ADD COLUMN IF NOT EXISTS lifecycle VARCHAR(20) NOT NULL DEFAULT 'candidate'"
+    )
 
 
 # ── Q3: face-quality gate (mark obvious non-faces / untrustworthy crops) ──
