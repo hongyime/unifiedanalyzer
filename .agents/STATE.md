@@ -233,10 +233,20 @@ Bryan-approved 10-phase plan: `.agents/handoffs/2026-10-14-unifiedanalyzer-final
   under Batch4/5 code — timeline ok, facebook/CONTENT_PUBLISHED ok (107
   inserted, RSS 322.5MB recorded), dedupe/existing-key fix proven in scheduled
   runs. merge_decisions=2 and media_stage_runs=2 populated under Batch3 code.
-- Remaining: SPEC-06 build per spike GO (volume-based corroboration);
-  SPEC-14 packet scheduling/automation; SPEC-02 dual review of the 108 queue
-  (Bryan); watch enrichment_jobs population + facebook completion trend in
-  readiness/metrics. Scheduler restart DONE 15:35Z (see above).
+- Batch 6 pushed 2026-12-14: a9a5607 SPEC-06 location assertions v1 (377
+  assertions built live from 17,143 evidence rows/626 entities, multi_source
+  0 as spike predicted; phase registered after location_inference), 0b8fc4a
+  SPEC-14 trust packet core+CLI+daily scheduler tick (03:00Z; manual packet
+  regenerated via CLI sha256 150caebf..., backup=null since dumps deleted per
+  Bryan). Backups REMOVED per Bryan (20G->4M, ANALYZER_DB_BACKUP_ENABLED=0;
+  backup_restorable will degrade again — accepted no-storage decision).
+  Scheduler restart deferred again (15:35 incremental still running at 16:09
+  check; Batch6 scheduler code loads next idle restart — exec-verified
+  meanwhile). Targeted tests 24 passed.
+- Remaining: scheduler restart at next idle window (loads Batch6 phase+tick);
+  SPEC-02 dual review of the 108 queue (Bryan); watch enrichment_jobs
+  population + facebook completion trend. All 17 specs now have shipped v1
+  or spike verdicts; no DRAFT specs remain.
 
 ## Next
 1. Restart scheduler + analyzer only when no `analysis_runs` row is running;
