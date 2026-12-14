@@ -186,6 +186,25 @@ async def run_probe(
     )
 
 
+async def reap_stale_jobs(conn, *, older_than_seconds: int = 600) -> int:
+    """Terminalize jobs stuck in 'running' (crashed worker) as timeouts."""
+    result = await conn.execute(
+        """
+        UPDATE enrichment_jobs
+        SET status = 'finished', outcome_class = 'timeout',
+            detail = 'reaped: stuck running beyond threshold',
+            finished_at = NOW(), expires_at = NOW() + interval '1 day'
+        WHERE status = 'running'
+          AND created_at < NOW() - ($1 || ' seconds')::interval
+        """,
+        str(int(older_than_seconds)),
+    )
+    try:
+        return int(str(result).rsplit(" ", 1)[-1])
+    except (ValueError, IndexError):
+        return 0
+
+
 async def enqueue_and_run(
     conn,
     *,
@@ -199,6 +218,7 @@ async def enqueue_and_run(
     result_count: int | None = None,
     force: bool = False,
 ) -> dict:
+    await reap_stale_jobs(conn)
     normalized = normalize_target(kind, target_raw)
     thash = target_hash(kind, normalized)
     if not force:

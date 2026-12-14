@@ -166,3 +166,54 @@ async def test_enqueue_cache_force_and_expiry():
             "DELETE FROM enrichment_jobs WHERE kind=$1 AND target_hash=$2", kind, thash
         )
         await conn.close()
+
+
+@pytest.mark.asyncio
+async def test_reaper_terminalizes_stuck_running_jobs():
+    import asyncpg
+
+    from src.pipeline.enrichment_queue import reap_stale_jobs
+
+    try:
+        conn = await asyncpg.connect(_ANALYZER_URL, timeout=3.0)
+        await conn.fetchval("SELECT 1")
+    except Exception:
+        pytest.skip("Analyzer DB not reachable")
+
+    kind = "sherlock_username"
+    stale_target = f"stale-{uuid.uuid4().hex[:10]}"
+    fresh_target = f"fresh-{uuid.uuid4().hex[:10]}"
+    stale_hash = target_hash(kind, normalize_target(kind, stale_target))
+    try:
+        stale_id = await conn.fetchval(
+            """
+            INSERT INTO enrichment_jobs (kind, target_hash, target_label, status, created_at)
+            VALUES ($1, $2, $3, 'running', NOW() - interval '2 hours')
+            RETURNING id::text
+            """,
+            kind, stale_hash, stale_target,
+        )
+        reaped = await reap_stale_jobs(conn, older_than_seconds=600)
+        assert reaped >= 1
+        row = await conn.fetchrow(
+            "SELECT status, outcome_class FROM enrichment_jobs WHERE id=$1::uuid", stale_id
+        )
+        assert row["status"] == "finished" and row["outcome_class"] == "timeout"
+        # Enqueue path also reaps (fresh stale row planted after manual reap).
+        await conn.execute(
+            "UPDATE enrichment_jobs SET status='running', outcome_class=NULL, finished_at=NULL, expires_at=NULL, created_at=NOW()-interval '2 hours' WHERE id=$1::uuid",
+            stale_id,
+        )
+        await enqueue_and_run(
+            conn, kind=kind, target_raw=fresh_target, argv=_argv("print('[+] ok')")
+        )
+        row2 = await conn.fetchrow(
+            "SELECT status, outcome_class FROM enrichment_jobs WHERE id=$1::uuid", stale_id
+        )
+        assert row2["status"] == "finished" and row2["outcome_class"] == "timeout"
+    finally:
+        await conn.execute(
+            "DELETE FROM enrichment_jobs WHERE target_hash IN ($1, $2)",
+            stale_hash, target_hash(kind, normalize_target(kind, fresh_target)),
+        )
+        await conn.close()
