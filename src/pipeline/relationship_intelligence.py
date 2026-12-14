@@ -96,6 +96,15 @@ async def refresh_relationship_intelligence() -> dict:
                 'content_similarity',
                 'shared_route_origin'
             )
+              -- Targets are not FK-checked: a signal can outlive the entity it
+              -- points at (merge/delete cascades only remove signals it owns).
+              -- Skip nonexistent targets instead of aborting the whole phase.
+              AND (
+                sig.signal_type = 'bio_mention'
+                OR sig.target_record_id IS NULL
+                OR sig.target_record_id !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                OR EXISTS (SELECT 1 FROM entities t WHERE t.id::text = sig.target_record_id)
+              )
             """
         )
         profile_rows = await conn.fetch(

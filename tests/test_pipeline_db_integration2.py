@@ -70,6 +70,65 @@ class TestRelationshipIntelligenceIntegration:
         result = await _with_pools(refresh_relationship_intelligence())
         assert isinstance(result, dict)
 
+    async def test_stale_target_entity_signal_does_not_abort_refresh(self):
+        """Regression 2026-12-13: signals targeting a deleted/merged entity
+        (target_record_id UUID absent from entities) raised FK violations on
+        entity_relationships and aborted the whole phase (355s lost)."""
+        if not await _db_ok(_ANALYZER_URL):
+            pytest.skip("Analyzer DB not reachable")
+        import uuid
+
+        import asyncpg
+
+        from src.pipeline.relationship_intelligence import refresh_relationship_intelligence
+
+        stale_target = str(uuid.uuid4())  # never inserted into entities
+        conn = await asyncpg.connect(_ANALYZER_URL, timeout=5.0)
+        entity_a = entity_b = None
+        try:
+            entity_a = await conn.fetchval(
+                "INSERT INTO entities DEFAULT VALUES RETURNING id::text"
+            )
+            entity_b = await conn.fetchval(
+                "INSERT INTO entities DEFAULT VALUES RETURNING id::text"
+            )
+            for target in (entity_b, stale_target):
+                await conn.execute(
+                    """
+                    INSERT INTO identity_signals
+                        (entity_id, signal_type, source_platform, source_table,
+                         target_platform, target_record_id, value, confidence)
+                    VALUES ($1::uuid, 'cross_platform_link', 'instagram',
+                            'identity_signals', 'x', $2, 'test-handle', 0.9)
+                    """,
+                    entity_a,
+                    target,
+                )
+            result = await _with_pools(refresh_relationship_intelligence())
+            assert isinstance(result, dict)
+            valid = await conn.fetchval(
+                """
+                SELECT count(*) FROM entity_relationships
+                WHERE entity_a_id IN ($1::uuid, $2::uuid)
+                  AND entity_b_id IN ($1::uuid, $2::uuid)
+                  AND relationship_type = 'self_declared_link'
+                """,
+                entity_a,
+                entity_b,
+            )
+            stale = await conn.fetchval(
+                "SELECT count(*) FROM entity_relationships WHERE entity_a_id = $1::uuid OR entity_b_id = $1::uuid",
+                stale_target,
+            )
+            assert valid >= 1
+            assert stale == 0
+        finally:
+            if entity_a:
+                await conn.execute("DELETE FROM entities WHERE id = $1::uuid", entity_a)
+            if entity_b:
+                await conn.execute("DELETE FROM entities WHERE id = $1::uuid", entity_b)
+            await conn.close()
+
 
 # ---------------------------------------------------------------------------
 # social_face_link (17% without DB)
