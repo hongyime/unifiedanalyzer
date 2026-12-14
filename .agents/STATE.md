@@ -165,12 +165,22 @@ Bryan-approved 10-phase plan: `.agents/handoffs/2026-10-14-unifiedanalyzer-final
   (e.g. facebook/CONTENT_PUBLISHED completion 0.0 — watch it).
   SCHEDULER RESTART PENDING idle window: registry code loads on next
   scheduler restart (running incremental from 01:02Z left undisturbed).
-- Remaining full-send queue: SPEC-01 ledger (+label
-  reimport), SPEC-03/15 enrichment queue, SPEC-12 metrics, SPEC-08 media
-  manifests, SPEC-09 FAISS snapshot+auth, SPEC-10 lifecycle, SPEC-05
-  retrieval, SPEC-07 graph-NL validator, SPEC-02 calibration gate,
-  SPEC-13 drills, SPEC-14/17 spikes. Deploy restart of scheduler needed
-  when idle to load bind-mounted src changes + new schema table.
+- Batch 2b pushed 2026-12-14: b3130ee feat(ledger) SPEC-01 (merge_decisions
+  writer in deterministic convergence + reversal restoring loser rows/links,
+  CLI merge-decision-reverse; schema.sql in this commit also carries
+  enrichment_jobs), 064ef6e feat(enrichment) SPEC-03/15 (bounded probe queue:
+  TTL outcome cache, output/RSS/timeout caps, process-group kill; wired into
+  holehe + sherlock phases, leads-only staging unchanged). Tests: SPEC-01 6
+  passed (converge→record→reverse verified in test DB), queue+affected 83
+  passed. Schema applied live (merge_decisions + enrichment_jobs exist);
+  analyzer restarted, health ok; queue live-verified on prod DB (fake hit
+  then cached hit, row cleaned). merge_decisions rows=0 until scheduler
+  restart loads ledger code (running incremental is pre-registry/ledger).
+- Remaining full-send queue: SPEC-08 media manifests, SPEC-09 FAISS
+  snapshot+auth, SPEC-10 lifecycle, SPEC-05 retrieval, SPEC-07 graph-NL
+  validator, SPEC-02 calibration gate, SPEC-13 drills, SPEC-14/17 spikes.
+  Scheduler restart still pending idle window (loads registry + ledger +
+  queue code together).
 
 ## Next
 1. Restart scheduler + analyzer only when no `analysis_runs` row is running;
