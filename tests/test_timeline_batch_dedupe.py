@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from src.pipeline.timeline_builder import _dedupe_batch
+from src.pipeline.timeline_builder import _dedupe_batch, _exclude_existing_keys
 
 
 def _row(record_id, occurred_at, title="t"):
@@ -26,3 +26,12 @@ def test_no_duplicates_passthrough_and_empty():
     batch = [_row("a", datetime(2026, 12, 1, tzinfo=timezone.utc))]
     assert _dedupe_batch(batch) == batch
     assert _dedupe_batch([]) == []
+
+
+def test_exclude_existing_keys():
+    t1 = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    t2 = datetime(2026, 12, 2, tzinfo=timezone.utc)
+    batch = [_row("post1", t2), _row("post2", t1)]
+    existing = {("facebook", "CONTENT_PUBLISHED", "post1")}
+    assert _exclude_existing_keys(batch, existing) == [_row("post2", t1)]
+    assert _exclude_existing_keys(batch, set()) == batch

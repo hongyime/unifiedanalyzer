@@ -1098,11 +1098,35 @@ def _dedupe_batch(batch: list[tuple]) -> list[tuple]:
     return out
 
 
+def _exclude_existing_keys(batch: list[tuple], existing: set[tuple]) -> list[tuple]:
+    return [r for r in batch if (r[1], r[2], r[3]) not in existing]
+
+
 async def _insert_batch(pool, batch: list[tuple]) -> None:
     batch = _dedupe_batch(batch)
     if not batch:
         return
     async with pool.acquire() as conn:
+        # Skip rows whose legacy 3-col key already exists with a different
+        # occurred_at (e.g. facebook posts whose fallback collected_at moved
+        # between runs): the 4-col arbiter cannot match them and the 3-col
+        # unique would abort the whole batch. First writer wins.
+        groups: dict[tuple, list[str]] = {}
+        for r in batch:
+            groups.setdefault((r[1], r[2]), []).append(r[3])
+        existing: set[tuple] = set()
+        for (src, etype), ids in groups.items():
+            rows = await conn.fetch(
+                """
+                SELECT source_record_id FROM timeline_events
+                WHERE source = $1 AND event_type = $2 AND source_record_id = ANY($3::text[])
+                """,
+                src, etype, ids,
+            )
+            existing.update((src, etype, r["source_record_id"]) for r in rows)
+        batch = _exclude_existing_keys(batch, existing)
+        if not batch:
+            return
         await conn.executemany("""
             INSERT INTO timeline_events
                 (entity_id, source, event_type, source_record_id, occurred_at, title, metadata)
