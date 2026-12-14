@@ -214,12 +214,29 @@ Bryan-approved 10-phase plan: `.agents/handoffs/2026-10-14-unifiedanalyzer-final
   API_TOKEN deliberately NOT set: frontend has no auth plumbing (would 401
   Faces page) — enforcement queued behind frontend wiring (inventory doc).
   Alert dedupe triage: already implemented in alert_engine via dedupe_key.
-- Remaining full-send queue: SPEC-14 trust-packet spike, SPEC-17→06
-  evidence-assertion spike, API_TOKEN frontend wiring, SPEC-05 caps into
-  lexical/topical call sites, SPEC-10 confirmed-only downstream gating,
-  SPEC-02 gold growth to 200 dual-reviewed pairs. Watch: facebook timeline
-  dedupe fix effectiveness next runs; backup_restorable should flip ok now
-  that a validated dump exists; scheduler restart at next idle window.
+- Batch 5 pushed 2026-12-14: 172841a fix(timeline) exclude already-present
+  3-col keys (facebook root cause v2: occurred_at drift vs existing rows —
+  live-verified exec build inserted 1,362 facebook events ok), 7541a64 SPEC-05
+  caps enforced at topical/lexical call sites, c4184f6 SPEC-10 lifecycle
+  predicate + propagation gate (rejected/retired skipped; strict
+  FACE_CLUSTER_REQUIRE_CONFIRMED opt-in), 481562d SPEC-02 adjudication queue
+  (108 unlabeled) + calibration baseline on 92 human (P=0.86/R=0.92 hard rule),
+  4634bae SPEC-17 spike (docs/research/08: provenance 100%, multi-source 0/635
+  -> conditional GO with volume-based corroboration), dcefb1e SPEC-14 trust
+  packet builder + manual packet backups/db/trust-packet-20261214.json
+  (verified, sha256 81a42a85...), 4f8aecb SPEC-09 token: frontend sends Bearer
+  on /face* (VITE_FACE_API_TOKEN baked, gitignored env files), API_TOKEN set
+  in root .env, dist rebuilt, analyzer recreated — LIVE verified no-token 401 /
+  with-token 200 on /api/face/stats. Targeted tests 19 passed. backup_restorable
+  flipped OK (readiness). SCHEDULER RESTART STILL DEFERRED: 14:00 incremental
+  still running at deploy check (now on Batch3 code; merge_decisions=2,
+  media_stage_runs=2 populating live) — Batch4/5 scheduler code (dedupe/RSS/
+  reaper/artifacts/caps/gating) loads at next idle restart; facebook scheduled
+  proof pending that restart + next timeline phase (exec proof already done).
+- Remaining: scheduler restart at next idle window (single action, loads
+  Batch4+5); SPEC-06 build per spike GO; SPEC-14 packet scheduling/automation;
+  SPEC-02 dual review of the 108 queue (Bryan); watch facebook completion +
+  enrichment_jobs population in readiness/metrics.
 
 ## Next
 1. Restart scheduler + analyzer only when no `analysis_runs` row is running;
