@@ -20,9 +20,13 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["metrics"])
 
 
+def _escape_label(value) -> str:
+    return str(value).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+
+
 def _line(name: str, value, labels: dict | None = None) -> str:
     if labels:
-        label_str = ",".join(f'{k}="{v}"' for k, v in labels.items())
+        label_str = ",".join(f'{k}="{_escape_label(v)}"' for k, v in labels.items())
         return f"{name}{{{label_str}}} {value}"
     return f"{name} {value}"
 
@@ -68,6 +72,51 @@ async def metrics() -> Response:
                 "WHERE status = 'completed' ORDER BY finished_at DESC LIMIT 1"
             )
 
+            # SPEC-12: per-source completion (30d) + per-phase failures (7d).
+            # Labels restricted to source/phase/status enums written by our own
+            # recorder — never entity/account ids. Each block degrades separately.
+            try:
+                slo_rows = await conn.fetch(
+                    """
+                    SELECT source, status, COUNT(*) AS n
+                    FROM source_run_status
+                    WHERE started_at >= now() - interval '30 days'
+                    GROUP BY source, status
+                    """
+                )
+                by_source: dict[str, dict[str, int]] = {}
+                for r in slo_rows:
+                    by_source.setdefault(r["source"], {})[r["status"]] = int(r["n"])
+                if by_source:
+                    lines.append("# HELP analyzer_source_completion_rate Eligible source-runs completed (ok/empty) / eligible, 30d. Skipped excluded.")
+                    lines.append("# TYPE analyzer_source_completion_rate gauge")
+                    lines.append("# HELP analyzer_source_failed_total Failed eligible source-runs, 30d.")
+                    lines.append("# TYPE analyzer_source_failed_total gauge")
+                    for source in sorted(by_source):
+                        counts = by_source[source]
+                        eligible = sum(counts.get(s, 0) for s in ("ok", "empty", "budget_truncated", "failed"))
+                        completed = counts.get("ok", 0) + counts.get("empty", 0)
+                        if eligible:
+                            lines.append(_line("analyzer_source_completion_rate", round(completed / eligible, 4), {"source": source}))
+                        lines.append(_line("analyzer_source_failed_total", counts.get("failed", 0), {"source": source}))
+            except Exception as e:  # noqa: BLE001 — table may not exist pre-migration
+                logger.warning("metrics: source SLO gauges skipped: %s", e)
+            try:
+                phase_rows = await conn.fetch(
+                    """
+                    SELECT phase, COUNT(*) AS n FROM run_phase_status
+                    WHERE status = 'failed' AND created_at >= now() - interval '7 days'
+                    GROUP BY phase
+                    """
+                )
+                if phase_rows:
+                    lines.append("# HELP analyzer_phase_failures_7d Failed phase executions, 7d.")
+                    lines.append("# TYPE analyzer_phase_failures_7d gauge")
+                    for r in phase_rows:
+                        lines.append(_line("analyzer_phase_failures_7d", int(r["n"]), {"phase": r["phase"]}))
+            except Exception as e:  # noqa: BLE001
+                logger.warning("metrics: phase failure gauges skipped: %s", e)
+
         lines += [
             "# HELP analyzer_entities_total Number of resolved entities.",
             "# TYPE analyzer_entities_total gauge",
@@ -104,6 +153,7 @@ async def metrics() -> Response:
             lines.append("# HELP analyzer_last_completed_run_timestamp_seconds Unix time of last completed run.")
             lines.append("# TYPE analyzer_last_completed_run_timestamp_seconds gauge")
             lines.append(_line("analyzer_last_completed_run_timestamp_seconds", int(last_run)))
+
     except Exception as e:  # noqa: BLE001 — scrape must stay 200
         analyzer_up = 0
         logger.warning("metrics: analyzer DB error: %s", e)
