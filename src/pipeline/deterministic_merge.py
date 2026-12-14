@@ -16,6 +16,7 @@ from __future__ import annotations
 import logging
 
 from src.db.connection import get_analyzer_pool
+from src.pipeline.merge_decisions import record_merge_decision
 
 logger = logging.getLogger(__name__)
 
@@ -60,10 +61,18 @@ def plan_exact_handle_groups(links: list[dict]) -> list[dict]:
     return planned
 
 
-async def _merge_entity_into(conn, survivor, loser) -> int:
-    moved = await conn.fetchval(
-        "SELECT count(*) FROM entity_platform_links WHERE entity_id = $1", loser
-    )
+async def _merge_entity_into(conn, survivor, loser) -> tuple[int, list[str], dict]:
+    # Snapshot before anything moves: SPEC-01 reversal needs the loser row
+    # and the exact link ids that are about to be re-pointed.
+    snapshot_row = await conn.fetchrow("SELECT * FROM entities WHERE id = $1", loser)
+    snapshot = dict(snapshot_row) if snapshot_row else {}
+    link_ids = [
+        r["id"]
+        for r in await conn.fetch(
+            "SELECT id::text AS id FROM entity_platform_links WHERE entity_id = $1", loser
+        )
+    ]
+    moved = len(link_ids)
     await conn.execute(
         "UPDATE entity_platform_links SET entity_id = $1, updated_at = NOW() WHERE entity_id = $2",
         survivor, loser,
@@ -103,7 +112,7 @@ async def _merge_entity_into(conn, survivor, loser) -> int:
         "DELETE FROM entity_relationships WHERE entity_a_id = $1 OR entity_b_id = $1", loser
     )
     await conn.execute("DELETE FROM entities WHERE id = $1", loser)
-    return int(moved or 0)
+    return int(moved or 0), link_ids, snapshot
 
 
 async def converge_deterministic_pairs(limit: int = 1000) -> dict:
@@ -135,13 +144,20 @@ async def converge_deterministic_pairs(limit: int = 1000) -> dict:
                 if survivor is None:
                     continue
                 merged = 0
+                moved_links: dict[str, list[str]] = {}
+                loser_snapshots: dict[str, dict] = {}
+                merged_losers: list[str] = []
                 for loser in entity_ids:
                     if str(loser) == str(survivor):
                         continue
                     exists = await conn.fetchval("SELECT 1 FROM entities WHERE id = $1", loser)
                     if not exists:
                         continue
-                    stats["links_moved"] += await _merge_entity_into(conn, survivor, loser)
+                    moved_count, link_ids, snapshot = await _merge_entity_into(conn, survivor, loser)
+                    stats["links_moved"] += moved_count
+                    moved_links[str(loser)] = link_ids
+                    loser_snapshots[str(loser)] = snapshot
+                    merged_losers.append(str(loser))
                     merged += 1
                 if merged:
                     await conn.execute(
@@ -150,6 +166,15 @@ async def converge_deterministic_pairs(limit: int = 1000) -> dict:
                         VALUES ('merge', $1::uuid[], $2, 'deterministic_exact_handle')
                         """,
                         entity_ids, survivor,
+                    )
+                    await record_merge_decision(
+                        conn,
+                        kind="deterministic_exact_handle",
+                        survivor_id=str(survivor),
+                        loser_ids=merged_losers,
+                        handle=group["handle"],
+                        moved_links=moved_links,
+                        loser_snapshots=loser_snapshots,
                     )
                     stats["handles_converged"] += 1
                     stats["entities_merged"] += merged

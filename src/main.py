@@ -130,6 +130,12 @@ def main():
     outbox = sub.add_parser("decision-outbox", help="Retry pending audit_log -> decision JSONL writes")
     outbox.add_argument("--limit", type=int, default=100, help="Maximum pending rows to retry")
     outbox.add_argument("--json", action="store_true", help="Print machine-readable JSON")
+    merge_rev = sub.add_parser(
+        "merge-decision-reverse",
+        help="Reverse a recorded merge decision (SPEC-01): restores loser entities + link membership",
+    )
+    merge_rev.add_argument("decision_id", help="merge_decisions.id to reverse")
+    merge_rev.add_argument("--json", action="store_true", help="Print machine-readable JSON")
     priority_hints = sub.add_parser(
         "priority-hints",
         help="Preview or write analyzer-owned collector priority hints",
@@ -484,6 +490,33 @@ def main():
                         f"{stats['written']} written, "
                         f"{stats['failed']} failed"
                     )
+            finally:
+                await close_pools()
+
+        asyncio.run(_run())
+
+    elif args.command == "merge-decision-reverse":
+        from src.db.connection import init_pools, close_pools, get_analyzer_pool
+        from src.pipeline.merge_decisions import reverse_merge_decision
+
+        async def _run():
+            await init_pools(apply_schema_ddl=False)
+            try:
+                pool = get_analyzer_pool()
+                async with pool.acquire() as conn:
+                    result = await reverse_merge_decision(conn, args.decision_id)
+                if args.json:
+                    print(json.dumps(result, indent=2, sort_keys=True))
+                else:
+                    print(
+                        "Reversed merge decision: "
+                        f"{result['decision_id']} -> reversal {result['reversal_id']} "
+                        f"({result['entities_restored']} entities restored, "
+                        f"{result['links_restored']} links restored)"
+                    )
+            except ValueError as e:
+                print(f"error: {e}", file=sys.stderr)
+                raise SystemExit(1) from e
             finally:
                 await close_pools()
 

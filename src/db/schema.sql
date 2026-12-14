@@ -401,6 +401,49 @@ CREATE TABLE IF NOT EXISTS entity_merge_log (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 
+-- SPEC-01: append-only merge decision ledger. Reversal restores loser entity
+-- rows (from loser_snapshots) and link membership (moved_links); artifact
+-- rows already retargeted to the survivor are NOT moved back (lossy, v1).
+CREATE TABLE IF NOT EXISTS merge_decisions (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    kind            VARCHAR(40) NOT NULL, -- deterministic_exact_handle | reversal
+    rule_version    VARCHAR(20) NOT NULL DEFAULT 'v1',
+    survivor_id     UUID,
+    loser_ids       JSONB NOT NULL DEFAULT '[]',
+    handle          TEXT,
+    moved_links     JSONB NOT NULL DEFAULT '{}',
+    loser_snapshots JSONB NOT NULL DEFAULT '{}',
+    reversal_of     UUID REFERENCES merge_decisions(id),
+    reversed_at     TIMESTAMP WITH TIME ZONE,
+    created_at      TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_merge_decisions_handle
+    ON merge_decisions(handle, created_at DESC);
+
+-- SPEC-03/15: bounded enrichment probe jobs. One terminal outcome per job;
+-- unexpired outcomes are served from cache instead of re-probing.
+CREATE TABLE IF NOT EXISTS enrichment_jobs (
+    id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    kind             VARCHAR(40) NOT NULL,
+    target_hash      VARCHAR(64) NOT NULL,
+    target_label     TEXT,
+    target_ref       TEXT,
+    status           VARCHAR(20) NOT NULL DEFAULT 'running', -- running | finished
+    outcome_class    VARCHAR(20), -- hit | miss | error | timeout | rate_limited
+    returncode       INTEGER,
+    duration_ms      INTEGER,
+    output_bytes     INTEGER NOT NULL DEFAULT 0,
+    output_truncated BOOLEAN NOT NULL DEFAULT FALSE,
+    peak_rss_mb      FLOAT,
+    result_count     INTEGER NOT NULL DEFAULT 0,
+    detail           TEXT,
+    created_at       TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    finished_at      TIMESTAMP WITH TIME ZONE,
+    expires_at       TIMESTAMP WITH TIME ZONE
+);
+CREATE INDEX IF NOT EXISTS idx_enrichment_jobs_cache
+    ON enrichment_jobs(kind, target_hash, expires_at DESC);
+
 CREATE TABLE IF NOT EXISTS entity_relationships (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     entity_a_id UUID REFERENCES entities(id) ON DELETE CASCADE,
