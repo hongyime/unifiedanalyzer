@@ -176,11 +176,28 @@ Bryan-approved 10-phase plan: `.agents/handoffs/2026-10-14-unifiedanalyzer-final
   analyzer restarted, health ok; queue live-verified on prod DB (fake hit
   then cached hit, row cleaned). merge_decisions rows=0 until scheduler
   restart loads ledger code (running incremental is pre-registry/ledger).
-- Remaining full-send queue: SPEC-08 media manifests, SPEC-09 FAISS
-  snapshot+auth, SPEC-10 lifecycle, SPEC-05 retrieval, SPEC-07 graph-NL
-  validator, SPEC-02 calibration gate, SPEC-13 drills, SPEC-14/17 spikes.
-  Scheduler restart still pending idle window (loads registry + ledger +
-  queue code together).
+- Batch 3 pushed + deployed 2026-12-14 (idle-window restart of scheduler +
+  face_worker + analyzer; scheduler now running registry+ledger+queue+
+  Batch3 code, incremental started 14:00:06Z; schema applied incl.
+  media_stage_runs; health ok; media recorder live-verified, row cleaned):
+  626ead4 SPEC-08 media stage-batch records (decorator on 8 media phases),
+  6c33761 SPEC-09 FAISS snapshot manifests + buffalo_l license gate
+  (fail-closed, Bryan non-commercial acceptance) + face auth dependency
+  wired in mount (no-op until API_TOKEN set), 56838c4 SPEC-07 graph-NL
+  evidence envelope + 30s timeout defaults, 4c982c0 SPEC-05 retrieval
+  contract seam (caps K=200/N=10 + recall helper; no behavior change —
+  topical still top-3), 1030291 SPEC-02 calibration gate baseline runner
+  over human gold v1, 293a338 SPEC-10 lifecycle column (candidate default;
+  confirmed-only downstream gating NOT yet wired), dbb3b6d SPEC-13 restore
+  preflight (archive manifest + disk/RAM refusal recorded in drill report).
+  Targeted tests: 109 media + 16 snapshot/contract + 97 Batch3 (1 lifecycle
+  fixture fix) all pass; only pre-existing collection_targets env failures.
+  merge_decisions/media_stage_runs rows populate from the 14:00 incremental
+  (deterministic_merge/media phases are mid-run secondaries).
+- Remaining full-send queue: SPEC-14 trust-packet spike, SPEC-17→06
+  evidence-assertion spike. Deeper wiring deferred (documented in specs):
+  SPEC-05 caps into lexical/topical call sites, SPEC-10 confirmed-only
+  downstream gating, SPEC-02 gold growth to 200 dual-reviewed pairs.
 
 ## Next
 1. Restart scheduler + analyzer only when no `analysis_runs` row is running;
