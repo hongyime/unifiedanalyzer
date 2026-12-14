@@ -34,15 +34,15 @@ buffalo_l's approval basis is this acceptance. The gate must be revisited
 if use becomes commercial, weights are redistributed/shared, or new
 unapproved models are introduced.
 
-## API_TOKEN blocker (not enforced yet, deliberately)
+## API_TOKEN enforcement (wired 2026-12-14)
 
-`src/face/api/auth.py::require_token` is wired into all `/api/face` mounts
-(SPEC-09), but `api_token` is empty, so auth is a no-op. Setting `API_TOKEN`
-today would break the dashboard: `frontend/src` contains **no**
-Authorization/Bearer handling (verified by grep 2026-12-14), so every Faces
-page call would 401. Enforcement requires, in order: (1) token plumbing in
-the frontend API client, (2) a frontend dist rebuild, (3) setting
-`API_TOKEN` in `.env` and restarting analyzer/face_worker. Queued as a
-follow-up; until then the face API relies on the deployment being
-single-user/local (analyzer binds 0.0.0.0:8002 on the host network — treat
-host access as trusted).
+`API_TOKEN` is set in the root `.env` (gitignored) and the same value in
+`frontend/.env.local` as `VITE_FACE_API_TOKEN` (also gitignored). The
+frontend fetch helpers in `frontend/src/api.ts` send
+`Authorization: Bearer <token>` on `/face*` paths only; the dist was
+rebuilt with the token baked in (single-user local deployment — anyone
+with dashboard access can read the bundle token; acceptable here, noted
+deliberately). `require_token` on all `/api/face` mounts now returns 401
+without the header. Verified live after analyzer recreate: no-token → 401,
+with-token → 200 on `/api/face/stats`. Clearing `API_TOKEN` reverts to the
+previous no-op behavior.

@@ -1,7 +1,22 @@
 const BASE = '/api'
 
+// Face engine routes (/api/face/*) require a bearer token when the backend
+// API_TOKEN is configured (SPEC-09). Token is baked at build time from
+// VITE_FACE_API_TOKEN (frontend/.env.local, gitignored) for this single-user
+// local deployment. Empty = auth disabled on the backend.
+const FACE_TOKEN = (import.meta as unknown as { env?: Record<string, string | undefined> }).env
+  ?.VITE_FACE_API_TOKEN
+
+function authHeaders(path: string, extra?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = { ...(extra || {}) }
+  if (FACE_TOKEN && path.startsWith('/face')) {
+    headers.Authorization = `Bearer ${FACE_TOKEN}`
+  }
+  return headers
+}
+
 async function get<T>(path: string): Promise<T> {
-  const res = await fetch(`${BASE}${path}`)
+  const res = await fetch(`${BASE}${path}`, { headers: authHeaders(path) })
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
   return res.json()
 }
@@ -9,7 +24,7 @@ async function get<T>(path: string): Promise<T> {
 async function post<T>(path: string, body?: unknown): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     method: 'POST',
-    headers: body ? { 'Content-Type': 'application/json' } : {},
+    headers: authHeaders(path, body ? { 'Content-Type': 'application/json' } : undefined),
     body: body ? JSON.stringify(body) : undefined,
   })
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
@@ -17,7 +32,7 @@ async function post<T>(path: string, body?: unknown): Promise<T> {
 }
 
 async function del<T>(path: string): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, { method: 'DELETE' })
+  const res = await fetch(`${BASE}${path}`, { method: 'DELETE', headers: authHeaders(path) })
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
   return res.json()
 }
@@ -1044,7 +1059,7 @@ export function openHealthSocket(onMessage: (h: LiveHealth) => void): WebSocket 
 async function patch<T>(path: string, body: unknown): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
+    headers: authHeaders(path, { 'Content-Type': 'application/json' }),
     body: JSON.stringify(body),
   })
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
@@ -1054,6 +1069,7 @@ async function patch<T>(path: string, body: unknown): Promise<T> {
 async function postForm<T>(path: string, body: FormData): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     method: 'POST',
+    headers: authHeaders(path),
     body,
   })
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
