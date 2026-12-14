@@ -191,6 +191,47 @@ async def _extract_context(entity_id: str) -> dict[str, Any]:
     return ctx
 
 
+def build_evidence_envelope(context: dict[str, Any]) -> dict[str, Any]:
+    """SPEC-07: deterministic evidence IDs for everything in the dossier.
+
+    The LLM answers from this dossier only; the envelope lets callers cite
+    exactly which platform refs / edges / timeline entries were in scope.
+    IDs are derived from fields the bounded queries already select (timeline
+    rows carry no event id in the dossier, so source:type:occurred_at is
+    the stable ref available).
+    """
+    entity = context.get("entity") or {}
+    evidence_ids: list[str] = []
+    seen: set[str] = set()
+
+    def _add(ref: str) -> None:
+        if ref not in seen:
+            seen.add(ref)
+            evidence_ids.append(ref)
+
+    if entity.get("id"):
+        _add(f"entity:{entity['id']}")
+    for p in context.get("platforms") or []:
+        ref = p.get("platform_user_id") or p.get("username")
+        if ref:
+            _add(f"platform:{p.get('platform')}:{ref}")
+    for e in context.get("edges") or []:
+        if e.get("from_id") and e.get("to_id"):
+            _add(f"edge:{e['from_id']}->{e['to_id']}:{e.get('relationship_type')}")
+    for t in context.get("timeline") or []:
+        _add(f"timeline:{t.get('source')}:{t.get('event_type')}:{t.get('occurred_at')}")
+    return {
+        "entity_id": entity.get("id"),
+        "evidence_ids": evidence_ids,
+        "counts": {
+            "platforms": len(context.get("platforms") or []),
+            "edges": len(context.get("edges") or []),
+            "timeline": len(context.get("timeline") or []),
+        },
+        "bounded": True,
+    }
+
+
 # ---------------------------------------------------------------------------
 # Prompt composition
 # ---------------------------------------------------------------------------
@@ -236,7 +277,7 @@ def _compose_prompt(context: dict[str, Any], question: str) -> str:
 async def _call_ollama(prompt: str) -> str:
     base = _cfg("GRAPH_NL_OLLAMA_URL", "http://host.docker.internal:11434")
     model = _cfg("GRAPH_NL_MODEL", "llama3.2:3b")
-    timeout = _cfg_float("GRAPH_NL_TIMEOUT_S", 60.0)
+    timeout = _cfg_float("GRAPH_NL_TIMEOUT_S", 30.0)
     payload = {"model": model, "prompt": prompt, "stream": False}
     async with httpx.AsyncClient(timeout=timeout) as client:
         resp = await client.post(f"{base.rstrip('/')}/api/generate", json=payload)
@@ -252,7 +293,7 @@ async def _call_openai_compatible(prompt: str) -> str:
                "https://openrouter.ai/api/v1/chat/completions")
     model = _cfg("GRAPH_NL_MODEL", "meta-llama/llama-3.2-3b-instruct:free")
     key = os.getenv("GRAPH_NL_API_KEY", "")
-    timeout = _cfg_float("GRAPH_NL_TIMEOUT_S", 60.0)
+    timeout = _cfg_float("GRAPH_NL_TIMEOUT_S", 30.0)
     if not key:
         raise RuntimeError("GRAPH_NL_API_KEY is empty; cannot call openai-compatible backend")
     headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
@@ -315,6 +356,7 @@ async def summarise_entity(entity_id: str, question: str = "") -> dict[str, Any]
         return {
             "skipped": "backend_off",
             "context": context,
+            "evidence": build_evidence_envelope(context),
             "hint": "set GRAPH_NL_BACKEND=ollama|openai",
         }
 
@@ -329,12 +371,14 @@ async def summarise_entity(entity_id: str, question: str = "") -> dict[str, Any]
         return {
             "skipped": "backend_unreachable",
             "context": context,
+            "evidence": build_evidence_envelope(context),
             "backend": backend,
             "error": f"{exc.__class__.__name__}: {exc}",
         }
 
     return {
         "context": context,
+        "evidence": build_evidence_envelope(context),
         "answer": answer,
         "backend": backend,
     }
