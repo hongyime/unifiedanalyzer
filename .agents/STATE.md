@@ -276,6 +276,24 @@ Bryan-approved 10-phase plan: `.agents/handoffs/2026-10-14-unifiedanalyzer-final
   readiness degraded = collector_production_surfaces + data_quality_ledger
   (recon only). WhatsApp QR scanned by Bryan (ledger whatsapp ok).
 
+- Triage T00–T13 shipped+deployed 2026-12-15 (Bryan full-send; plan in
+  `.omo/plans/2026-12-15-triage-risks-specced-tasks.md`, gitignored):
+  `64eadbb` recon scope platform_id resolution + counters (live baseline
+  sampled 1000 obs: 533 scoped, 32 platform_id hits, 54 username hits;
+  147/235 scoped pairs in social_users — minting widened in
+  entity_loaders, applies next full_resolution); `84725e5` optional-token
+  auth all routes (live API_TOKEN set -> 401/200 verified, health exempt),
+  required POSTGRES_PASSWORD, SSLMODE env, face_worker root->appuser
+  (exFAT evidence, indexing verified), backups stay OFF, env inventory
+  test, CI frontend build fix, CORS scoped, SMB legacy deleted;
+  `bcfc4a6` god-module splits + util leaf cycle breaks + phase
+  to_thread/RSS (PHASE_WORKER_POOL/PHASE_RSS_CAP_MB). Full suite:
+  5646 passed/69 skipped/0 failed (container, no-DB); frontend build OK.
+  Deploy: scheduler run c4ebc6ce superseded (marked failed, delta redo),
+  analyzer+scheduler+face_worker recreated; readiness ok=True 11/13,
+  0 critical_failed. Collector untouched. Known flakes: readiness
+  outer-timeout test is timing-sensitive under load.
+
 ## Next
 1. Restart scheduler + analyzer only when no `analysis_runs` row is running;
    confirm RestartCount, next incremental/full completes, ledger Airbnb/Bluesky/Recon
