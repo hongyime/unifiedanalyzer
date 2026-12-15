@@ -6,7 +6,7 @@ import os
 from datetime import datetime, timezone
 from typing import Any
 
-from src.pipeline.face_bridge_audit import audit_face_bridge_collisions
+from src.util.face_bridge_audit import audit_face_bridge_collisions
 
 INTELLIGENCE_ALERT_TYPES = {
     "EMOTIONAL_SPIKE",

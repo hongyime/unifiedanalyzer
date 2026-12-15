@@ -5,6 +5,7 @@ from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 
 from src.api.routes import readiness
+from src.api.routes import readiness_analyst
 
 
 def application(paths: tuple[str, ...]) -> FastAPI:
@@ -28,7 +29,7 @@ def application(paths: tuple[str, ...]) -> FastAPI:
 async def test_included_routes_are_proven_without_http_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
     app = application(("/entities", "/review/candidates", "/triage", "/cases"))
     probe = AsyncMock(return_value={"ok": False})
-    monkeypatch.setattr(readiness, "_analyst_workflow_http_probe", probe)
+    monkeypatch.setattr(readiness_analyst, "_analyst_workflow_http_probe", probe)
 
     result = await readiness._analyst_workflow_status(app)
 
@@ -45,7 +46,7 @@ async def test_included_routes_are_proven_without_http_fallback(monkeypatch: pyt
 async def test_missing_routes_are_not_proven_by_module_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
     app = application(("/entities",))
     probe = AsyncMock(return_value={"ok": False})
-    monkeypatch.setattr(readiness, "_analyst_workflow_http_probe", probe)
+    monkeypatch.setattr(readiness_analyst, "_analyst_workflow_http_probe", probe)
 
     result = await readiness._analyst_workflow_status(app)
 
@@ -68,7 +69,7 @@ async def test_prefixed_nested_routers_use_effective_paths(monkeypatch: pytest.M
     outer.include_router(inner)
     app.include_router(outer)
     probe = AsyncMock(return_value={"ok": False})
-    monkeypatch.setattr(readiness, "_analyst_workflow_http_probe", probe)
+    monkeypatch.setattr(readiness_analyst, "_analyst_workflow_http_probe", probe)
 
     result = await readiness._analyst_workflow_status(app)
 
@@ -81,7 +82,7 @@ async def test_prefixed_nested_routers_use_effective_paths(monkeypatch: pytest.M
 async def test_empty_application_does_not_borrow_global_routes(monkeypatch: pytest.MonkeyPatch) -> None:
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
     probe = AsyncMock(return_value={"ok": False})
-    monkeypatch.setattr(readiness, "_analyst_workflow_http_probe", probe)
+    monkeypatch.setattr(readiness_analyst, "_analyst_workflow_http_probe", probe)
 
     result = await readiness._analyst_workflow_status(app)
 
@@ -95,7 +96,7 @@ async def test_empty_application_does_not_borrow_global_routes(monkeypatch: pyte
 async def test_successful_http_fallback_retains_its_evidence(monkeypatch: pytest.MonkeyPatch) -> None:
     evidence = {"ok": True, "probe": "http", "missing": [], "results": {"fixture": "proven"}}
     probe = AsyncMock(return_value=evidence)
-    monkeypatch.setattr(readiness, "_analyst_workflow_http_probe", probe)
+    monkeypatch.setattr(readiness_analyst, "_analyst_workflow_http_probe", probe)
 
     assert await readiness._analyst_workflow_status(FastAPI()) == evidence
     probe.assert_awaited_once()
@@ -109,7 +110,7 @@ async def test_unreadable_route_tree_reports_failure(monkeypatch: pytest.MonkeyP
             raise RuntimeError("fixture route tree unavailable")
 
     probe = AsyncMock()
-    monkeypatch.setattr(readiness, "_analyst_workflow_http_probe", probe)
+    monkeypatch.setattr(readiness_analyst, "_analyst_workflow_http_probe", probe)
 
     result = await readiness._analyst_workflow_status(InvalidApplication())
 
@@ -127,7 +128,7 @@ async def test_default_application_uses_its_mounted_routes(monkeypatch: pytest.M
     fixture_app = application(("/entities", "/review/candidates", "/triage", "/cases"))
     monkeypatch.setattr(api_app, "app", fixture_app)
     probe = AsyncMock()
-    monkeypatch.setattr(readiness, "_analyst_workflow_http_probe", probe)
+    monkeypatch.setattr(readiness_analyst, "_analyst_workflow_http_probe", probe)
 
     result = await readiness._analyst_workflow_status()
 

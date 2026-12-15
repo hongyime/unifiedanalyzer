@@ -42,74 +42,21 @@ from src.pipeline.contact_extraction import (
 
 logger = logging.getLogger(__name__)
 
-# media_items.file_path values look like "/media/<source>/..." — this is the
-# directory that CONTAINS the "media/" folder (see .env comment).
-COLLECTOR_MEDIA_ROOT = os.getenv("COLLECTOR_MEDIA_ROOT", "Z:/unifiedcollector")
-_MEDIA_CONFINEMENT_ROOT = (Path(COLLECTOR_MEDIA_ROOT) / "media").resolve()
-
-# Derived artifacts (PDF-embedded images, video frames, downloaded ONNX
-# models) live entirely within unifiedanalyzer's own tree.
-# Default lives on Z: — these artifacts grow without bound and must stay off the
-# space-constrained C: drive. Override with MEDIA_DERIVED_PATH if needed.
-MEDIA_DERIVED_PATH = Path(os.getenv("MEDIA_DERIVED_PATH", "Z:/unifiedanalyzer/media_derived")).resolve()
-PDF_IMAGE_DIR = MEDIA_DERIVED_PATH / "pdf_images"
-VIDEO_FRAME_DIR = MEDIA_DERIVED_PATH / "video_frames"
-MODEL_DIR = MEDIA_DERIVED_PATH / "models"
+from src.util.media_paths import (  # noqa: E402
+    _COLLECTOR_MEDIA_SEGMENT_RE,
+    _DERIVED_MARKER,
+    _MEDIA_CONFINEMENT_ROOT,
+    COLLECTOR_MEDIA_ROOT,
+    MEDIA_DERIVED_PATH,
+    MODEL_DIR,
+    PDF_IMAGE_DIR,
+    VIDEO_FRAME_DIR,
+    resolve_media_path,
+)
 
 for _d in (PDF_IMAGE_DIR, VIDEO_FRAME_DIR, MODEL_DIR):
     _d.mkdir(parents=True, exist_ok=True)
 
-
-_DERIVED_MARKER = "media_derived/"
-_COLLECTOR_MEDIA_SEGMENT_RE = re.compile(r"(?:^|/)media/")
-
-
-def resolve_media_path(file_path: str | None) -> Path | None:
-    """Resolve a media file reference to an absolute path on disk.
-
-    Two shapes are accepted:
-      - collector media, e.g. "/media/search/default/image/x.jpg" — rebased
-        under COLLECTOR_MEDIA_ROOT/media.
-      - derived-artifact paths (PDF images, video frames written by this
-        pipeline) — rebased under MEDIA_DERIVED_PATH.
-
-    Resolution is by *content marker*, not by Path.is_absolute(), so it works
-    identically on the Windows host (where the DB stores "Z:\\...\\media_derived"
-    and "/media/..." paths) and inside a Linux container (where those same
-    stored strings must map onto the container's bind mounts). We split each
-    stored path on the "media_derived/" tail (derived) or strip its drive/leading
-    slashes down to the "media/..." tail (collector), then re-root it onto the
-    locally-configured directory. relative_to() still enforces confinement.
-
-    Returns None (never raises) if the path is missing, unreadable, or escapes
-    its confinement root — "graceful offline" / poisoned-path safety.
-    """
-    if not file_path:
-        return None
-    raw = str(file_path).replace("\\", "/")
-    try:
-        idx = raw.find(_DERIVED_MARKER)
-        if idx != -1:
-            # Derived artifact: keep the tail after "media_derived/".
-            tail = raw[idx + len(_DERIVED_MARKER):].lstrip("/")
-            full = (MEDIA_DERIVED_PATH / tail).resolve()
-            full.relative_to(MEDIA_DERIVED_PATH)
-        else:
-            # Collector media: keep only the path segment starting at
-            # "media/...". This handles container paths (/media, /vault/media),
-            # Windows host paths (Z:/unifiedcollector/media), and already
-            # relative media paths without trusting arbitrary leading folders.
-            match = _COLLECTOR_MEDIA_SEGMENT_RE.search(raw)
-            if not match:
-                return None
-            rel = raw[match.end() - len("media/"):].lstrip("/")
-            full = (Path(COLLECTOR_MEDIA_ROOT) / rel).resolve()
-            full.relative_to(_MEDIA_CONFINEMENT_ROOT)
-    except (ValueError, OSError):
-        return None
-    if not full.is_file():
-        return None
-    return full
 
 
 async def build_entity_lookup() -> dict[tuple[str, str], str]:

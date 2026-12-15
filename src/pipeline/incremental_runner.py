@@ -60,7 +60,8 @@ from src.pipeline.media_analysis_tier1 import (
     rebuild_face_match_signals,
 )
 from src.pipeline.identity_scorer import compute_identity_scores
-from src.pipeline.face_clustering import run_face_clustering, propagate_drive_faces_via_knn
+from src.pipeline.face_clustering import run_face_clustering
+from src.pipeline.face_bridge import propagate_drive_faces_via_knn
 from src.pipeline.face_pair_signals import emit_face_pair_signals
 from src.pipeline.face_associations import build_face_associations
 from src.pipeline.social_face_link import emit_social_face_link_signals
@@ -560,8 +561,38 @@ def _secondary_phases() -> list[tuple[str, object]]:
     return [(name, _by_name[name]) for name in SECONDARY_PHASE_NAMES]
 
 
-async def _call_phase(fn):
-    result = fn()
+_THREAD_OFFLOAD_CLASSES = frozenset({"cpu", "vector", "media_io"})
+
+
+def _worker_pool_enabled() -> bool:
+    return os.getenv("PHASE_WORKER_POOL", "1").strip().lower() not in {"0", "false", "no", "off"}
+
+
+def _rss_mb() -> float | None:
+    try:
+        with open("/proc/self/status") as fh:
+            for line in fh:
+                if line.startswith("VmRSS:"):
+                    return int(line.split()[1]) / 1024.0
+    except (OSError, ValueError, IndexError):
+        return None
+    return None
+
+
+def _rss_cap_mb() -> int:
+    try:
+        return max(0, int(os.getenv("PHASE_RSS_CAP_MB", "0")))
+    except (TypeError, ValueError):
+        return 0
+
+
+async def _call_phase(fn, *, offload: bool = False):
+    if inspect.iscoroutinefunction(fn):
+        return await fn()
+    if offload and _worker_pool_enabled():
+        result = await asyncio.to_thread(fn)
+    else:
+        result = fn()
     if inspect.isawaitable(result):
         return await result
     return result
@@ -778,12 +809,14 @@ async def _run_phase(run_id: str, run_type: str, name: str, fn, *, default=None)
     start = time.monotonic()
     status, err = "ok", None
     result = default
+    rss_before = _rss_mb()
+    offload = _phase_resource_class(name) in _THREAD_OFFLOAD_CLASSES
     try:
         timeout = _phase_timeout(name)
         if timeout > 0:
-            result = await asyncio.wait_for(_call_phase(fn), timeout=timeout)
+            result = await asyncio.wait_for(_call_phase(fn, offload=offload), timeout=timeout)
         else:
-            result = await _call_phase(fn)
+            result = await _call_phase(fn, offload=offload)
     except Exception as e:  # noqa: BLE001 — phases are intentionally non-fatal
         detail = str(e).strip()
         err = f"{type(e).__name__}: {detail}" if detail else type(e).__name__
@@ -798,6 +831,14 @@ async def _run_phase(run_id: str, run_type: str, name: str, fn, *, default=None)
             status = "failed"
         err = err[:2000]
     duration_ms = int((time.monotonic() - start) * 1000)
+    rss_after = _rss_mb()
+    if rss_before is not None and rss_after is not None:
+        logger.info("%s rss_mb before=%.0f after=%.0f", name, rss_before, rss_after)
+        cap = _rss_cap_mb()
+        if cap > 0 and rss_after > cap and status == "ok":
+            status = "failed"
+            err = f"rss_cap_exceeded: {rss_after:.0f}MB > {cap}MB"
+            logger.error("%s %s", name, err)
     try:
         pool = get_analyzer_pool()
         async with pool.acquire() as conn:

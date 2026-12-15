@@ -6,7 +6,7 @@ from fastapi.responses import PlainTextResponse, JSONResponse
 from pydantic import BaseModel
 
 from src.db.connection import get_analyzer_pool
-from src.api.face_lookup import representative_faces, face_crop_url
+from src.util.face_lookup import representative_faces, face_crop_url
 
 router = APIRouter(tags=["cases"])
 

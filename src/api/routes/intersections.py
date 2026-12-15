@@ -11,7 +11,7 @@ from typing import Any
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.api.face_lookup import face_crop_url, representative_faces
+from src.util.face_lookup import face_crop_url, representative_faces
 from src.db.connection import get_analyzer_pool, get_collector_pool
 from src.pipeline.location_evidence import (
     attach_location_evidence_key,

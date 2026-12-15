@@ -622,7 +622,7 @@ def ingest_video_frames(limit: int = 20, tracked_only: bool = False) -> dict:
 
     from src.face.engine.detector import FaceInferenceError
     from src.face.storage.database import Image as FtImage, Face as FtFace
-    from src.pipeline.media_common import resolve_media_path, _MEDIA_CONFINEMENT_ROOT
+    from src.util.media_paths import resolve_media_path, _MEDIA_CONFINEMENT_ROOT
 
     stats = {
         "scanned": 0,

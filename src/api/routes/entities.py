@@ -5,7 +5,7 @@ from typing import Any
 from fastapi import APIRouter, Query, HTTPException
 
 from src.db.connection import get_analyzer_pool, get_collector_pool
-from src.api.face_lookup import representative_faces, face_crop_url
+from src.util.face_lookup import representative_faces, face_crop_url
 from src.merge_candidates import merge_candidate_min_weight
 from src.api.routes.uuid_validation import require_uuid
 from src.pipeline.graph_nl_query import summarise_entity as _nl_summarise_entity

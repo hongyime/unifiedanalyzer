@@ -165,7 +165,7 @@ def test_face_signals_ignore_contested_clusters():
 
 
 def test_drive_xref_is_drive_only_and_purges_unsafe_rows():
-    source = (REPO_ROOT / "src" / "pipeline" / "face_clustering.py").read_text(encoding="utf-8")
+    source = (REPO_ROOT / "src" / "pipeline" / "face_bridge.py").read_text(encoding="utf-8")
 
     assert "i.file_path LIKE '/mnt/%'" in source
     assert "i.file_hash !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'" in source

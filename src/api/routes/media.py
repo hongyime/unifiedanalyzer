@@ -27,7 +27,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException, Query, Response
 from fastapi.responses import FileResponse
 
-from src.api.face_lookup import face_crop_url
+from src.util.face_lookup import face_crop_url
 from src.db.connection import get_analyzer_pool, get_collector_pool
 from src.pipeline.media_common import resolve_media_path
 

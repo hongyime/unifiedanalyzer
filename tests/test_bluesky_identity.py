@@ -33,7 +33,7 @@ class _Conn:
 
 @pytest.mark.asyncio
 async def test_bluesky_profiles_load_as_accounts(monkeypatch):
-    monkeypatch.setattr("src.pipeline.entity_resolver.get_collector_pool", lambda: _Pool(_Conn()))
+    monkeypatch.setattr("src.pipeline.entity_loaders.get_collector_pool", lambda: _Pool(_Conn()))
 
     by_username, no_username = await load_platform_profiles()
 

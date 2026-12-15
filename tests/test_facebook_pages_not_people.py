@@ -42,7 +42,7 @@ class _ProfileConn:
 )
 async def test_facebook_page_is_not_loaded_as_person(monkeypatch, is_person, should_load):
     monkeypatch.setattr(
-        "src.pipeline.entity_resolver.get_collector_pool",
+        "src.pipeline.entity_loaders.get_collector_pool",
         lambda: _Pool(_ProfileConn([{
             "platform_user_id": "page-id",
             "username": "page-user",

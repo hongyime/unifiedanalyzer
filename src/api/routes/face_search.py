@@ -9,9 +9,9 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
-from src.api.face_lookup import face_crop_url
+from src.util.face_lookup import face_crop_url
 from src.db.connection import get_analyzer_pool, get_collector_pool
-from src.pipeline.face_bridge_audit import audit_face_bridge_collisions
+from src.util.face_bridge_audit import audit_face_bridge_collisions
 
 router = APIRouter(tags=["face-search"])
 logger = logging.getLogger(__name__)

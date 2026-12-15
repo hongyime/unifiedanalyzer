@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from src.api.face_lookup import face_crop_url, representative_faces
+from src.util.face_lookup import face_crop_url, representative_faces
 from src.db.connection import get_analyzer_pool, get_collector_pool
 
 

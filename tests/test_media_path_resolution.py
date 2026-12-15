@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from src.pipeline import media_common
+from src.util import media_paths
 
 
 def _set_media_roots(monkeypatch, tmp_path: Path) -> tuple[Path, Path]:
@@ -9,13 +10,13 @@ def _set_media_roots(monkeypatch, tmp_path: Path) -> tuple[Path, Path]:
     (collector_root / "media").mkdir(parents=True)
     derived_root.mkdir()
 
-    monkeypatch.setattr(media_common, "COLLECTOR_MEDIA_ROOT", str(collector_root))
+    monkeypatch.setattr(media_paths, "COLLECTOR_MEDIA_ROOT", str(collector_root))
     monkeypatch.setattr(
-        media_common,
+        media_paths,
         "_MEDIA_CONFINEMENT_ROOT",
         (collector_root / "media").resolve(),
     )
-    monkeypatch.setattr(media_common, "MEDIA_DERIVED_PATH", derived_root.resolve())
+    monkeypatch.setattr(media_paths, "MEDIA_DERIVED_PATH", derived_root.resolve())
     return collector_root, derived_root
 
 

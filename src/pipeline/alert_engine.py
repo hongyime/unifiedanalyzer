@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 from src.db.connection import get_analyzer_pool
 from src.merge_candidates import merge_candidate_min_weight
-from src.pipeline.face_bridge_audit import audit_face_bridge_collisions
+from src.util.face_bridge_audit import audit_face_bridge_collisions
 
 logger = logging.getLogger(__name__)
 

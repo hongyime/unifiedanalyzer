@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from src.face.config import settings
 from src.face.storage.database import get_db_session, Face, Image
-from src.pipeline.media_common import resolve_media_path
+from src.util.media_paths import resolve_media_path
 
 logger = logging.getLogger(__name__)
 

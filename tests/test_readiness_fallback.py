@@ -9,6 +9,7 @@ import asyncpg
 import pytest
 
 from src.api.routes import health, readiness
+from src.api.routes import readiness_probes
 from src.db import connection
 
 
@@ -65,6 +66,7 @@ async def test_primary_readiness_does_not_wait_for_dashboard_counts(monkeypatch:
         return {"analyzer_db": "connected", "collector_db": "connected"}
 
     monkeypatch.setattr(health, "health_check", stalled_dashboard_health)
+    monkeypatch.setattr(readiness_probes, "_health_status_fast_fallback", critical_health)
     monkeypatch.setattr(readiness, "_health_status_fast_fallback", critical_health)
 
     try:

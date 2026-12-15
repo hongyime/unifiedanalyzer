@@ -15,7 +15,7 @@ from fastapi import APIRouter, HTTPException
 
 from src.db.connection import get_analyzer_pool
 from src.merge_candidates import merge_candidate_min_weight
-from src.api.face_lookup import representative_faces, face_crop_url
+from src.util.face_lookup import representative_faces, face_crop_url
 from src.api.routes.uuid_validation import require_uuid
 
 router = APIRouter(tags=["intelligence"])
