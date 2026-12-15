@@ -136,6 +136,7 @@ async def run_handle_fanout() -> dict:
                 argv=["sherlock", "--print-found", "--no-color", "--timeout", "30", username],
                 entity_ref=str(entity_id),
                 timeout_s=float(_SHERLOCK_TIMEOUT),
+                rss_cap_mb=512,
             )
             if job.get("cached"):
                 stats["enrichment_cached"] += 1

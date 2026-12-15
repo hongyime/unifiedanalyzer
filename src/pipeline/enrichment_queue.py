@@ -26,7 +26,9 @@ TTL_BY_OUTCOME: dict[str, timedelta] = {
     "rate_limited": timedelta(hours=1),
 }
 
-_RATE_HINTS = ("429", "rate limit", "rate-limit", "too many requests", "ratelimit")
+import re as _re
+
+_RATE_RE = _re.compile(r"(?<![\d.])429(?![\d.])|too many requests|rate[-\s]?limit", _re.I)
 
 
 def normalize_target(kind: str, raw: str) -> str:
@@ -53,8 +55,13 @@ def classify_probe(
 ) -> str:
     if timed_out:
         return "timeout"
-    text = f"{stdout} {stderr}".lower()
-    if any(hint in text for hint in _RATE_HINTS):
+    # [+] result/legend lines are content, not errors: holehe's legend
+    # ("[+] Email used, [-] Email not used, [x] Rate limit") must not trip.
+    plain_stdout = "\n".join(
+        line for line in stdout.splitlines() if "[+]" not in line
+    )
+    text = f"{plain_stdout} {stderr}"
+    if _RATE_RE.search(text):
         return "rate_limited"
     if oversized or rss_exceeded:
         return "error"

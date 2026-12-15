@@ -132,6 +132,7 @@ async def run_email_recognition() -> dict:
                 argv=["holehe", "--only-used", "--no-color", "--no-clear", email],
                 entity_ref=str(entity_id),
                 timeout_s=float(_HOLEHE_TIMEOUT),
+                rss_cap_mb=512,
             )
             if job.get("cached"):
                 stats["enrichment_cached"] += 1

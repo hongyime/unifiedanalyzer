@@ -49,6 +49,12 @@ def test_classify_probe_matrix():
     assert classify_probe(returncode=3, stdout="x", stderr="boom") == "error"
     assert classify_probe(returncode=None, stdout="", stderr="missing") == "error"
     assert classify_probe(returncode=0, stdout="[+] example.com", stderr="") == "hit"
+    # tqdm progress stderr contains "1429.83it/s" — bare substring "429" must
+    # not be misread as HTTP 429 (prod holehe jobs were false rate_limited).
+    assert classify_probe(
+        returncode=0, stdout="[+] example.com",
+        stderr=" 47%|████▉ | 57/121 [00:10<00:08, 1429.83it/s]",
+    ) == "hit"
     assert classify_probe(returncode=0, stdout="  \n", stderr="") == "miss"
 
 
