@@ -435,7 +435,9 @@ async def _analyzer_stages(
     if "normalized_indicators" in available_tables:
         rows = await conn.fetch(
             """
-            SELECT family.source, COUNT(*)::int AS count, MAX(updated_at) AS latest
+            SELECT family.source, COUNT(*)::int AS count,
+                   count(*) FILTER (WHERE supabase_exportable)::int AS exportable_count,
+                   MAX(updated_at) AS latest
             FROM normalized_indicators
             CROSS JOIN LATERAL unnest(source_families) AS family(source)
             WHERE family.source = ANY($1::text[])
@@ -450,6 +452,11 @@ async def _analyzer_stages(
             if source in stages:
                 stages[source]["normalized_indicators"] = {
                     "count": int(row["count"] or 0),
+                    "exportable_count": int(
+                        row["exportable_count"] or 0
+                        if "exportable_count" in row.keys()
+                        else row["count"] or 0
+                    ),
                     "latest_at": _iso(row["latest"]),
                 }
         rows = await conn.fetch(
@@ -509,7 +516,10 @@ def _source_state(raw: dict[str, Any], analyzer: dict[str, Any]) -> tuple[str, s
         return "analyzer_only", "analyzer has historical evidence but no current raw collector signal"
     if analyzer_count <= 0:
         return "gap", "collector has raw evidence but analyzer has no derived evidence"
-    if indicator_count > 0 and exported_count <= 0:
+    exportable_count = (analyzer.get("normalized_indicators") or {}).get("exportable_count")
+    if exportable_count is None:
+        exportable_count = indicator_count
+    if int(exportable_count or 0) > 0 and exported_count <= 0:
         return "export_gap", "analyzer indicators exist but none are exported to Supabase"
     return "ok", "collector evidence has an analyzer evidence path"
 

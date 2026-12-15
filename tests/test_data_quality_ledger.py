@@ -5,13 +5,14 @@ import pytest
 
 
 class _AnalyzerConn:
-    def __init__(self, *, timeline=0, text=0, media=0, indicators=0, exported=0):
+    def __init__(self, *, timeline=0, text=0, media=0, indicators=0, exported=0, exportable=None):
         self.values = {
             "timeline": timeline,
             "text": text,
             "media": media,
             "indicators": indicators,
             "exported": exported,
+            "exportable": indicators if exportable is None else exportable,
         }
         self.latest = datetime(2026, 8, 21, 5, 0, tzinfo=timezone.utc)
 
@@ -34,7 +35,9 @@ class _AnalyzerConn:
         if "export_status = 'exported'" in sql:
             return [{"source": source, "count": self.values["exported"], "latest": self.latest}] if self.values["exported"] else []
         if "FROM normalized_indicators" in sql:
-            return [{"source": source, "count": self.values["indicators"], "latest": self.latest}] if self.values["indicators"] else []
+            return [{"source": source, "count": self.values["indicators"],
+                     "exportable_count": self.values["exportable"],
+                     "latest": self.latest}] if self.values["indicators"] else []
         raise AssertionError(f"Unexpected analyzer fetch SQL: {sql}")
 
     async def fetchrow(self, sql, *args):
@@ -167,6 +170,21 @@ async def test_data_quality_ledger_reports_indicator_export_gap(monkeypatch):
     assert result["sources"][0]["state"] == "export_gap"
     assert result["sources"][0]["analyzer"]["normalized_indicators"]["count"] == 3
     assert result["sources"][0]["analyzer"]["supabase_exported_indicators"]["count"] == 0
+
+
+@pytest.mark.asyncio
+async def test_data_quality_ledger_nonexportable_indicators_not_export_gap(monkeypatch):
+    from src.pipeline.data_quality_ledger import build_data_quality_ledger
+
+    monkeypatch.setenv("ANALYZER_DATA_QUALITY_SOURCES", "instagram")
+
+    result = await build_data_quality_ledger(
+        _AnalyzerConn(timeline=2, text=0, media=0, indicators=3, exported=0, exportable=0),
+        _CollectorConn(count=5),
+    )
+
+    assert result["sources"][0]["state"] == "ok"
+    assert result["sources"][0]["analyzer"]["normalized_indicators"]["exportable_count"] == 0
 
 
 @pytest.mark.asyncio
