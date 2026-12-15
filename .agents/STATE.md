@@ -276,6 +276,8 @@ Bryan-approved 10-phase plan: `.agents/handoffs/2026-10-14-unifiedanalyzer-final
    ends early, and no new OOM in media_pdf_text/media_video_frames.
 3. Instagram `tagged_in`: collector agent implements explicit tagger→tagged payload
    + backfill re-scrape; analyzer consumes only after contract exists.
-4. Readiness criticals left: collector_production_surfaces (WhatsApp unpaired
-   — Bryan re-scans QR); supabase_populated (wait for ~14 Dec quota reset).
+4. Readiness: WhatsApp QR scanned by Bryan 2026-12-15 — ledger whatsapp ok,
+   yield floor ok; collector_production_surfaces still degraded on
+   non-WhatsApp sub-evidence. Ledger 18/19 ok (only recon gap). Supabase
+   populated OK since Dec-14 reset.
 5. ~14 Dec: re-test Supabase PostgREST. Do nothing on Supabase before then.
