@@ -250,6 +250,24 @@ Bryan-approved 10-phase plan: `.agents/handoffs/2026-10-14-unifiedanalyzer-final
   completion trend. All 17 specs now have shipped v1 or spike verdicts;
   no DRAFT specs remain. Scheduler restart DONE 16:14Z (see above).
 
+- Loop batch pushed+deployed 2026-12-15: 024e96e fix(enrichment) false
+  rate-limit classification (tqdm "429" substrings + holehe legend line) ->
+  bounded regex + legend-line exclusion, probe RSS caps 128->512MB measured
+  (sherlock peaks 476MB; live holehe now hit). d611395 fix(ledger)
+  export_gap only for exportable indicators (instagram/threads cleared live;
+  remaining gaps whatsapp+recon are collector/entity-resolution dependent).
+  8640c99 LLM adjudication of 108 queue (all label 1: 50 high/58 medium
+  confidence, source=llm_adjudication_v1 NOT human gold; Bryan spot-checks
+  mediums). Analyst path proven live via real API smoke (add_note -> case ->
+  item -> export; readiness analyst_value_path_proven ok). Scheduler restarted
+  02:15Z (superseded 01:21 incremental, delta redo): full_resolution running
+  under all loop code from 02:16:21Z. Backups remain OFF per Bryan (dump-free).
+  Phase failures 7d watch: media_pdf_text x1, relationship_intelligence x2
+  (both pre-fix windows).
+- Remaining: Bryan spot-check of 58 medium-confidence LLM labels; watch
+  enrichment_jobs outcomes under fixed classify/caps in scheduled runs;
+  collector-side gaps (whatsapp QR, recon orphan rate) are collector-owned.
+
 ## Next
 1. Restart scheduler + analyzer only when no `analysis_runs` row is running;
    confirm RestartCount, next incremental/full completes, ledger Airbnb/Bluesky/Recon
