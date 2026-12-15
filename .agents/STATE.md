@@ -268,6 +268,14 @@ Bryan-approved 10-phase plan: `.agents/handoffs/2026-10-14-unifiedanalyzer-final
   enrichment_jobs outcomes under fixed classify/caps in scheduled runs;
   collector-side gaps (whatsapp QR, recon orphan rate) are collector-owned.
 
+- Monitor (loop mode, 2026-12-15): src/pipeline/monitor_watch.py runs live
+  every 30m via host cron (docker exec scheduler -> seagate monitor.log).
+  Baseline: facebook PASS (10/10 ok), enrichment EMPTY (no post-fix jobs
+  yet — notification phases late in current full run), phase failures 7d
+  WATCH (relationship_intelligence=2 pre-fix, media_pdf_text=1),
+  readiness degraded = collector_production_surfaces + data_quality_ledger
+  (recon only). WhatsApp QR scanned by Bryan (ledger whatsapp ok).
+
 ## Next
 1. Restart scheduler + analyzer only when no `analysis_runs` row is running;
    confirm RestartCount, next incremental/full completes, ledger Airbnb/Bluesky/Recon
