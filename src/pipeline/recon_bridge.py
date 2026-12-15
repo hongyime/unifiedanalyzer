@@ -2,8 +2,10 @@
 
 Reads from `collector.recon_observations` (via the analyzer's collector pool)
 and writes weak `identity_signals` rows into the analyzer DB, joined to
-`entities` via `entity_platform_links.platform_username` (case-insensitive,
-active links only).
+`entities` first by (scope.platform, scope.platform_user_id) against
+`entity_platform_links(source, platform_id)`, falling back to
+case-insensitive `platform_username` (active links only; ambiguous
+matches emit nothing).
 
 **Scheduler-integrated and manually operable.** Run manually via:
 
@@ -243,18 +245,93 @@ def _row_cursor(row: dict[str, Any]) -> ReconCursor:
 
 
 async def _resolve_entity(analyzer_conn, target_value: str) -> str | None:
-    """Look up entity_id via active entity_platform_links by username (ci)."""
-    return await analyzer_conn.fetchval(
+    """Look up entity_id via active entity_platform_links by username (ci).
+
+    Ambiguous (username owned by >1 entity) returns None rather than an
+    arbitrary first row.
+    """
+    rows = await analyzer_conn.fetch(
         """
-        SELECT entity_id::text
+        SELECT DISTINCT entity_id::text AS entity_id
         FROM entity_platform_links
         WHERE retracted_at IS NULL
           AND platform_username IS NOT NULL
           AND lower(platform_username) = lower($1)
-        LIMIT 1
+        LIMIT 2
         """,
         target_value,
     )
+    if len(rows) != 1:
+        if len(rows) > 1:
+            logger.debug("recon_bridge username %r ambiguous across entities", target_value)
+        return None
+    return str(rows[0]["entity_id"])
+
+
+def _as_dict(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str) and value.strip().startswith("{"):
+        try:
+            parsed = json.loads(value)
+        except (TypeError, ValueError):
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+    return {}
+
+
+def _scope_identity(row: dict[str, Any]) -> tuple[str | None, str | None]:
+    """(platform, platform_user_id) from scope_json, else raw_json identity.
+
+    Collector seeds carry platform/platform_user_id/username in
+    recon_targets.scope_json; newer observations also merge the same
+    identity into raw_json at store time. Either source is accepted.
+    """
+    for source in (_as_dict(row.get("scope_json")), _as_dict(row.get("raw_json"))):
+        platform = str(source.get("platform") or "").strip() or None
+        puid = source.get("platform_user_id", source.get("platform_id"))
+        puid = str(puid).strip() if puid is not None and str(puid).strip() else None
+        if platform and puid:
+            return platform, puid
+    return None, None
+
+
+async def _resolve_by_platform_id(
+    analyzer_conn, platform: str, platform_user_id: str
+) -> tuple[str | None, bool]:
+    """(entity_id, ambiguous) via active links on (source, platform_id)."""
+    rows = await analyzer_conn.fetch(
+        """
+        SELECT DISTINCT entity_id::text AS entity_id
+        FROM entity_platform_links
+        WHERE retracted_at IS NULL
+          AND lower(source) = lower($1)
+          AND platform_id = $2
+        LIMIT 2
+        """,
+        platform,
+        platform_user_id,
+    )
+    if len(rows) == 1:
+        return str(rows[0]["entity_id"]), False
+    return None, len(rows) > 1
+
+
+async def _resolve_scoped(
+    analyzer_conn, target_value: str, platform: str | None, platform_user_id: str | None
+) -> tuple[str | None, str]:
+    """Resolve with platform_id precedence; method in
+    platform_id|username|ambiguous|none. Ambiguity emits nothing."""
+    if platform and platform_user_id:
+        entity_id, ambiguous = await _resolve_by_platform_id(
+            analyzer_conn, platform, platform_user_id
+        )
+        if entity_id:
+            return entity_id, "platform_id"
+        if ambiguous:
+            return None, "ambiguous"
+    entity_id = await _resolve_entity(analyzer_conn, target_value)
+    return (entity_id, "username") if entity_id else (None, "none")
 
 
 async def _already_bridged(analyzer_conn, obs_ids: list[str]) -> set[str]:
@@ -333,6 +410,9 @@ async def bridge_recon_observations(
 
     inserted = 0
     orphaned = 0
+    ambiguous = 0
+    resolved_by_platform_id = 0
+    resolved_by_username = 0
     already = 0
     skipped_echo = 0  # kept for future filtering; SQL already excludes
     insert_failures = 0
@@ -350,6 +430,7 @@ async def bridge_recon_observations(
                 skipped_echo += 1
                 continue
             target_type = str(row.get("target_type") or "")
+            resolution = "domain"
             if target_type == "domain":
                 if obs_type not in DOMAIN_OBSERVATION_TYPES:
                     continue
@@ -368,7 +449,16 @@ async def bridge_recon_observations(
                 if not mapping:
                     continue
                 signal_type, base_conf = mapping
-                entity_id = await _resolve_entity(an_conn, str(row["target_value"]))
+                scope_platform, scope_puid = _scope_identity(row)
+                entity_id, resolution = await _resolve_scoped(
+                    an_conn, str(row["target_value"]), scope_platform, scope_puid
+                )
+                if resolution == "ambiguous":
+                    ambiguous += 1
+                elif resolution == "platform_id":
+                    resolved_by_platform_id += 1
+                elif resolution == "username":
+                    resolved_by_username += 1
                 if not entity_id:
                     orphaned += 1
                     continue
@@ -400,7 +490,14 @@ async def bridge_recon_observations(
                 "recon_target_value": row["target_value"],
                 "recon_target_type": row["target_type"],
                 "bridge": "recon_bridge.v1",
+                "resolution_method": resolution,
             }
+            if target_type != "domain":
+                scope_platform, scope_puid = _scope_identity(row)
+                if scope_platform:
+                    metadata["recon_scope_platform"] = scope_platform
+                if scope_puid:
+                    metadata["recon_scope_platform_user_id"] = scope_puid
             try:
                 await _insert_signal(
                     an_conn,
@@ -425,12 +522,20 @@ async def bridge_recon_observations(
             if not explicit_since:
                 await _store_cursor(an_conn, cursor)
 
+    logger.info(
+        "recon_bridge tick: rows=%d platform_id=%d username=%d ambiguous=%d orphaned=%d inserted=%d already=%d",
+        len(rows), resolved_by_platform_id, resolved_by_username,
+        ambiguous, orphaned, inserted, already,
+    )
     return {
         "dry_run": dry_run,
         "input_rows": len(rows),
         "candidates": sum(per_type.values()) + already,
         "inserted": inserted,
         "already_bridged": already,
+        "resolved_by_platform_id": resolved_by_platform_id,
+        "resolved_by_username": resolved_by_username,
+        "ambiguous_no_entity": ambiguous,
         "orphaned_no_entity": orphaned,
         "skipped_echo_modules": skipped_echo,
         "insert_failures": insert_failures,

@@ -41,6 +41,8 @@ class _Connection:
     async def fetch(self, query, *args):
         if "FROM identity_signals" in query:
             return []
+        if "FROM entity_platform_links" in query:
+            return []
         assert "FROM recon_observations ro" in query
         self.fetch_since = args[0]
         self.fetch_observation_id = args[1]
