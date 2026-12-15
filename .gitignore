@@ -293,9 +293,5 @@ dev-input/
 !.deepsource.toml
 skills/
 skills-lock.json
-docs/*
-!docs/analyzer_overview.md
-!docs/collector-contract.md
-!docs/research/
-!docs/research/*.md
+docs/
 # End AI / editor dot directories (managed via sourcerepo)
