@@ -59,8 +59,9 @@ subprocess), perceptual hash, PDF/office text, PDF page images, and video
 frames, fairly round-robin across sources. The face engine (vendored
 facetracker under `src/face/`, entrypoint `src/face_worker.py`) detects and
 indexes faces with InsightFace + FAISS into the `facetracker` schema;
-`face_clustering.py` proposes clusters (HDBSCAN). Drive scanning covers
-Y:/Z: local mounts and W:/X: SMB shares; C: is deliberately excluded.
+`face_clustering.py` proposes clusters (HDBSCAN). Face ingestion covers
+collector media only (drive scanning was removed; archival indexed paths
+may remain in the DB without mounts).
 
 ## Storage layout
 

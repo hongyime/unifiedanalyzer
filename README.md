@@ -102,7 +102,7 @@ The scheduler and face_worker containers accept dynamic resource caps via
 ## Run it (Docker)
 
 ```bash
-cp .env.example .env        # set ANALYZER/COLLECTOR DB URLs; SMB_* for drive scan
+cp .env.example .env        # set ANALYZER/COLLECTOR DB URLs
 # Use the isolated dev setup below; create .env.dev/dev-input first.
 # Build dev images once, then only when dependency manifests change:
 docker compose --env-file .env.dev -f compose.dev.yaml build
@@ -138,21 +138,11 @@ docker exec docker-scheduler-1 python -m src.pipeline.identity_calibration train
 
 No model present means the scorer falls back to noisy-OR, so this is purely additive.
 
-## Drive face-scanning (W / X / Y / Z)
+## Face ingestion scope
 
-`face_worker.ingest_drive_media()` walks `DRIVE_SOURCES` and runs the same
-InsightFace detect-and-index flow as collector media. Drives are mounted into the
-container:
-
-- **Y: / Z:** — local, bind-mounted read-only at `/mnt/y`, `/mnt/z`.
-- **W: / X:** — SMB shares on the Tailscale host `your SMB host`, mounted as **CIFS
-  volumes** (`docker_wdrive` / `docker_xdrive`). Credentials come from the
-  gitignored `.env` (`SMB_HOST`, `SMB_USER`, `SMB_PASS`).
-
-⚠️ **C: is deliberately excluded** from `DRIVE_SOURCES` — reading OneDrive
-placeholders hydrates them and fills the disk. Never add it. Excluded subtrees
-(analyzer's own derived dir, collector media, recycle bins) are set via
-`EXCLUDE_PATHS` in the compose file.
+`face_worker` indexes collector media only (read-only bind mount). Drive
+scanning (former W:/X:/Y:/Z: mounts) was removed; any archival indexed
+paths from that era may remain in the database without mounts.
 
 ## API readiness and framework compatibility
 
@@ -224,12 +214,18 @@ bound the dossier supplied to the model.
 
 ## Database backup verification
 
-Scheduled backups run independently of analysis, with only one backup active
-per scheduler. Graceful shutdown waits for that backup's worker to finish.
-The dashboard image includes PostgreSQL 16 dump/restore tools to match the
-production database version.
+Backups are OFF by default in the production compose file (accepted
+no-storage decision); set `ANALYZER_DB_BACKUP_ENABLED=1` to opt in. When
+enabled, scheduled backups run independently of analysis, with only one
+backup active per scheduler, and graceful shutdown waits for that backup's
+worker to finish. The dashboard image includes PostgreSQL 16 dump/restore
+tools to match the production database version. Manual backups work
+regardless via `python -m src.main backup-db`.
 
-Legacy backup defaults exclude derived embedding/text data. For a complete
+Backup defaults exclude derived embedding/text data
+(`timeline_embeddings`, `timeline_text_features`): both tables are required
+at runtime but recomputable from `timeline_events`, so they are excluded
+only to keep dumps small — they are not legacy/deprecated. For a complete
 database archive, explicitly set `ANALYZER_DB_BACKUP_EXCLUDE_TABLE_DATA=` to an
 empty value. Archive-list validation alone is not a recovery drill: restore the
 complete archive into an isolated PostgreSQL instance with the required

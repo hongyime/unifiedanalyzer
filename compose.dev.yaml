@@ -23,7 +23,6 @@ x-runtime: &runtime
     COLLECTOR_MEDIA_ROOT: /app/collector_root
     FACE_MODEL_ROOT: /app/media_derived/faces
     ANALYZER_DECISION_LOG_DIR: /app/decisions
-    DRIVE_SOURCES: "[]"
     WATCHFILES_FORCE_POLLING: "true"
     WATCHFILES_POLL_DELAY_MS: "500"
   volumes:

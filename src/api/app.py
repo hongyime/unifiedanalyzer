@@ -1,14 +1,17 @@
 import asyncio
+import hmac
 import logging
 import os
 import contextlib
 import importlib
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pathlib import Path
+from starlette.middleware.base import BaseHTTPMiddleware
 
 from src.db.connection import init_pools, close_pools
 from src.notifications.alerts import notify_startup, notify_shutdown
@@ -22,6 +25,7 @@ _face_api_mount_task: asyncio.Task | None = None
 _face_api_mounted: list[str] = []
 _deferred_routes_task: asyncio.Task | None = None
 _deferred_routes_mounted: list[str] = []
+_route_mount_failures: list[str] = []
 
 _scheduler_task: asyncio.Task | None = None
 _stop_scheduler = None
@@ -30,6 +34,7 @@ _stop_scheduler = None
 @asynccontextmanager
 async def lifespan(app: "FastAPI"):
     global _scheduler_task, _stop_scheduler, _face_api_mount_task, _deferred_routes_task
+    app.state.route_mount_failures = _route_mount_failures
     apply_schema = os.getenv("ANALYZER_APPLY_SCHEMA_ON_STARTUP", "1") != "0"
     print("UnifiedAnalyzer startup: initializing DB pools", flush=True)
     await init_pools(apply_schema_ddl=apply_schema)
@@ -67,6 +72,7 @@ async def lifespan(app: "FastAPI"):
                         app.include_router(router, prefix=prefix)
                     mounted.append(module_path)
                 except Exception:
+                    _route_mount_failures.append(module_path)
                     logging.getLogger(__name__).warning(
                         "deferred API route failed to mount: %s",
                         module_path,
@@ -85,9 +91,14 @@ async def lifespan(app: "FastAPI"):
                 _face_api_mounted[:] = mounted
                 _ensure_spa_fallback_last()
             except Exception:
+                _route_mount_failures.append("src.api.face_mount")
                 logging.getLogger(__name__).warning("face API mount failed or timed out", exc_info=True)
 
         _face_api_mount_task = asyncio.create_task(_mount_face_api_fail_open())
+    if os.getenv("API_TOKEN"):
+        print("UnifiedAnalyzer startup: API token auth enabled (API_TOKEN set)", flush=True)
+    else:
+        print("UnifiedAnalyzer startup: API token auth disabled (API_TOKEN unset, local mode)", flush=True)
     print("UnifiedAnalyzer startup: complete", flush=True)
 
     yield
@@ -114,9 +125,34 @@ app.add_middleware(
         "http://127.0.0.1:8002",
     ],
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization"],
 )
+
+
+# Optional-token auth (T01): when API_TOKEN is set, every /api/* route
+# requires it (single-user local deployment; unset = open local mode).
+# /api/health stays exempt so probes/self-checks work unauthenticated.
+_AUTH_EXEMPT_PATHS = frozenset({"/api/health"})
+
+
+class OptionalTokenMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        token = os.getenv("API_TOKEN")
+        path = request.url.path
+        if token and path.startswith("/api/") and path.rstrip("/") not in _AUTH_EXEMPT_PATHS:
+            header = request.headers.get("Authorization", "")
+            provided = header[7:] if header.lower().startswith("bearer ") else ""
+            if not hmac.compare_digest(provided, token):
+                return JSONResponse(
+                    {"detail": "Unauthorized"},
+                    status_code=401,
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+        return await call_next(request)
+
+
+app.add_middleware(OptionalTokenMiddleware)
 
 def _include_router(module_path: str, *, prefix: str | None = "/api") -> str:
     router = _load_router(module_path)

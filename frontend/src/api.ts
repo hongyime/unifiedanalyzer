@@ -1,15 +1,15 @@
 const BASE = '/api'
 
-// Face engine routes (/api/face/*) require a bearer token when the backend
-// API_TOKEN is configured (SPEC-09). Token is baked at build time from
-// VITE_FACE_API_TOKEN (frontend/.env.local, gitignored) for this single-user
-// local deployment. Empty = auth disabled on the backend.
+// All /api/* routes require a bearer token when the backend API_TOKEN is
+// configured (SPEC-09/T01). Token is baked at build time from
+// VITE_FACE_API_TOKEN (frontend/.env.local, gitignored); it is a gate, not
+// a secret boundary (anyone with the bundle can read it). Empty = auth off.
 const FACE_TOKEN = (import.meta as unknown as { env?: Record<string, string | undefined> }).env
   ?.VITE_FACE_API_TOKEN
 
-function authHeaders(path: string, extra?: Record<string, string>): Record<string, string> {
+function authHeaders(_path: string, extra?: Record<string, string>): Record<string, string> {
   const headers: Record<string, string> = { ...(extra || {}) }
-  if (FACE_TOKEN && path.startsWith('/face')) {
+  if (FACE_TOKEN) {
     headers.Authorization = `Bearer ${FACE_TOKEN}`
   }
   return headers

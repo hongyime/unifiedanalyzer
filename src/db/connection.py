@@ -38,13 +38,13 @@ def _parse_dsn(dsn: str) -> dict:
     }
 
 
-async def _create_pool_once(params: dict, max_size: int) -> asyncpg.Pool:
+async def _create_pool_once(params: dict, max_size: int, sslmode: str = "disable") -> asyncpg.Pool:
     min_size = max(1, max_size // 4)
     return await asyncpg.create_pool(
         **params,
         min_size=min_size,
         max_size=max_size,
-        ssl="disable",
+        ssl=sslmode,
         command_timeout=300,
         server_settings={
             "application_name": os.getenv("ANALYZER_APP_NAME", "unifiedanalyzer"),
@@ -55,10 +55,11 @@ async def _create_pool_once(params: dict, max_size: int) -> asyncpg.Pool:
 
 
 async def _create_pool_with_retry(params: dict, max_size: int, label: str) -> asyncpg.Pool:
+    sslmode = os.getenv(f"{label.upper()}_DB_SSLMODE", "disable")
     attempt = 0
     while True:
         try:
-            pool = await _create_pool_once(params, max_size)
+            pool = await _create_pool_once(params, max_size, sslmode=sslmode)
             if attempt > 0:
                 logger.info("Connected to %s after %d retries", label, attempt)
             return pool
@@ -92,7 +93,10 @@ async def init_pools(apply_schema_ddl: bool = True) -> None:
             timeout = float(os.getenv("COLLECTOR_DB_INIT_TIMEOUT_SECONDS", "5"))
             try:
                 _collector_pool = await asyncio.wait_for(
-                    _create_pool_once(collector_params, max_size),
+                    _create_pool_once(
+                        collector_params, max_size,
+                        sslmode=os.getenv("COLLECTOR_DB_SSLMODE", "disable"),
+                    ),
                     timeout=timeout,
                 )
             except Exception as e:  # noqa: BLE001 - collector is optional for analyzer uptime
@@ -179,7 +183,10 @@ async def reconnect_collector_pool() -> bool:
         params = _parse_dsn(dsn)
         max_size = int(os.getenv("DB_MAX_POOL_SIZE", "10"))
         _collector_pool = await asyncio.wait_for(
-            _create_pool_once(params, max_size),
+            _create_pool_once(
+                params, max_size,
+                sslmode=os.getenv("COLLECTOR_DB_SSLMODE", "disable"),
+            ),
             timeout=timeout,
         )
         logger.info("Collector database reconnected (was unavailable at startup)")

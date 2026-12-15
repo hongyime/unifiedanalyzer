@@ -1,10 +1,10 @@
 import os
 from datetime import datetime, timezone
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
 from src.db.connection import get_analyzer_pool, get_collector_pool
-from src.pipeline.face_bridge_audit import audit_face_bridge_collisions
+from src.util.face_bridge_audit import audit_face_bridge_collisions
 from src.pipeline.indicator_export import supabase_export_config
 
 router = APIRouter(tags=["health"])
@@ -279,9 +279,14 @@ async def _face_processing_health(conn) -> dict:
 
 
 @router.get("/health")
-async def health_check():
+async def health_check(request: Request = None):
+    failures: list[str] = []
+    if request is not None:
+        failures = list(getattr(request.app.state, "route_mount_failures", []) or [])
     status = {
         "status": "ok",
+        "auth_mode": "token_required" if os.getenv("API_TOKEN") else "local_open",
+        "route_mount_failures": failures,
         "analyzer_db": "unknown",
         "collector_db": "unknown",
         "last_incremental_run": None,

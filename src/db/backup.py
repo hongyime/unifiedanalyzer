@@ -25,6 +25,8 @@ DEFAULT_RETENTION: dict[BackupKind, int] = {
 }
 DEFAULT_BACKUP_ROOT_WINDOWS = Path(r"Z:\unifiedanalyzer\backups\db")
 DEFAULT_BACKUP_ROOT_POSIX = Path("/app/backups/db")
+# Derived + recomputable from timeline_events (embed/text backfills), NOT
+# deprecated: both tables are required at runtime. Excluded only for dump size.
 DEFAULT_EXCLUDE_TABLE_DATA: tuple[str, ...] = (
     "public.timeline_embeddings",
     "public.timeline_text_features",
