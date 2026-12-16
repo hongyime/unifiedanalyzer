@@ -94,6 +94,11 @@ def test_timeout_defaults_carried_by_specs():
     assert by_name["resolve_entities"].timeout_s == 3600
     assert by_name["telegram_group_graph"].timeout_s == 1200
     assert by_name["whatsapp_group_graph"].timeout_s == 1200
+    assert by_name["media_phash"].timeout_s == 1200
+    assert by_name["relationship_intelligence"].timeout_s == 3600
+    assert by_name["content_embedding"].timeout_s == 3600
+    assert by_name["graph_analytics"].timeout_s == 3600
+    assert by_name["temporal_correlation"].timeout_s == 3600
     assert by_name["lexical_nlp"].resource_class == "cpu"
     assert by_name["timeline"].resource_class == "collector_db"
     assert set(MODES) == {"incremental", "full_resolution"}

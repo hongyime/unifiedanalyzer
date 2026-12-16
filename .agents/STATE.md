@@ -59,12 +59,13 @@ SPEC batches 1-6, triage T00-T13) archived verbatim in
    each clipped at the 600s cap 2x; run `5b04074b` telegram ok 466s.
    Registry timeout **1200** for both (2x measured max), loaded by the
    12:26Z scheduler restart. Confirm ok on next incremental/full runs.
-   **Other timeouts triaged, NOT bumped:** run `5b04074b` also skipped
-   temporal_correlation (600s; 16/16 skipped in 14d, never ok),
-   graph_analytics (1438s delivery; 15/15 skipped, never ok),
-   relationship_intelligence (923s; ok-max 596s), media_phash (600s;
-   ok-max 557s), content_embedding (1219s; ok-max 563s). No measured
-   ceiling for temporal/graph — bump only with Bryan's call.
+   **Other five timeouts set 2026-12-16 (Bryan direction, committed+pushed):**
+   media_phash **1200** (ok-max 557s, prompt 600s clips — same evidence class
+   as group graphs). relationship_intelligence / content_embedding /
+   graph_analytics / temporal_correlation **3600 probe tier** (full-mode
+   never measured to completion; 14d skip deliveries 600–2656s; graph and
+   temporal 0 ok in 14d). After the next full run, read true durations from
+   `run_phase_status` and resize each cap from its measured number.
 6. **Housekeeping:** STATE.md pruned (this file) + archived; `last_sync.txt`
    is an auto-updated timestamp left unstaged (pre-existing).
 
@@ -73,7 +74,8 @@ SPEC batches 1-6, triage T00-T13) archived verbatim in
    2026-12-16 (Bryan direction); confirm CI (coverage gate pre-existing red).
 2. Watch next runs: group graphs ok under 1200 (item 5), recon tick orphan
    trend (item 3), media_pdf_text stays clean (item 2).
-3. Bryan calls: remaining phase timeouts (item 5 list) and the 100%
-   coverage gate (52.45% pre-existing; fund DB seeding vs lower fail-under).
+3. After next full run: resize the four 3600-probe caps from measured
+   durations (item 5). Bryan call remains: 100% coverage gate (52.45%
+   pre-existing; fund DB seeding vs lower fail-under).
 4. Bryan: spot-check 58 medium-confidence LLM adjudication labels (SPEC-02).
 5. Instagram `tagged_in`: collector-owned (explicit tagger payload + backfill).

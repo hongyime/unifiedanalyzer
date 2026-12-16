@@ -101,7 +101,13 @@ PHASE_RESOURCE_CLASSES: dict[str, str] = {
 # telegram/whatsapp_group_graph: legitimately need ~570s at current data
 # volume (14d ok-max 566s/574s) and clip at the 600s cap as data grows
 # (skipped/TimeoutError 2x each); 1200s is 2x measured max, not a blank cheque.
-PHASE_TIMEOUT_DEFAULTS: dict[str, int] = {"timeline": 3600, "media_pdf_images": 600, "resolve_entities": 3600, "telegram_group_graph": 1200, "whatsapp_group_graph": 1200}
+# media_phash: same shape (14d ok-max 557s, clips at exactly 600s) -> 1200.
+# relationship_intelligence/content_embedding/graph_analytics/
+# temporal_correlation: never measured to completion in full mode (14d:
+# graph/temporal 0 ok; skip deliveries 600-2656s past cap). 3600 is a probe
+# tier like resolve/timeline: one full run at 3600 records the true
+# duration in run_phase_status, then resize from that number.
+PHASE_TIMEOUT_DEFAULTS: dict[str, int] = {"timeline": 3600, "media_pdf_images": 600, "resolve_entities": 3600, "telegram_group_graph": 1200, "whatsapp_group_graph": 1200, "media_phash": 1200, "relationship_intelligence": 3600, "content_embedding": 3600, "graph_analytics": 3600, "temporal_correlation": 3600}
 
 
 @dataclass(frozen=True)
