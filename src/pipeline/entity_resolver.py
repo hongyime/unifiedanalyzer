@@ -46,6 +46,47 @@ from src.pipeline.entity_scoring import (  # noqa: F401
     compute_confidence,
 )
 
+def _merge_singleton_candidates_by_name(singles) -> None:
+    # Phase 4: Try to merge single-profile entities via name fuzzy match
+    # (only if a second independent signal exists)
+    for i, e1 in enumerate(singles):
+        for e2 in singles[i + 1:]:
+            if not e1.profiles or not e2.profiles:
+                continue
+            p1, p2 = e1.profiles[0], e2.profiles[0]
+            if p1.source == p2.source:
+                continue
+            if not p1.name or not p2.name:
+                continue
+            # A shared name only counts toward a merge if it's a distinctive full
+            # name — never a generic "b"/"mike" (see name_is_distinctive).
+            if not (name_is_distinctive(p1.name) and name_is_distinctive(p2.name)):
+                continue
+            score = fuzz.token_sort_ratio(p1.name, p2.name)
+            if score >= NAME_FUZZY_MIN_SCORE:
+                # Name alone is insufficient — check for a second signal type
+                has_other = False
+                combined = e1.signals + e2.signals
+                for s in combined:
+                    if s.signal_type != "real_name_fuzzy":
+                        has_other = True
+                        break
+                if has_other:
+                    e1.profiles.extend(e2.profiles)
+                    e1.signals.extend(e2.signals)
+                    e1.signals.append(SignalMatch(
+                        signal_type="real_name_fuzzy",
+                        source_platform=p1.source,
+                        target_platform=p2.source,
+                        source_record_id=p1.platform_id,
+                        target_record_id=p2.platform_id,
+                        value=f"{p1.name} ~ {p2.name} ({score}%)",
+                        confidence=15.0,
+                    ))
+                    e2.profiles.clear()
+                    e2.signals.clear()
+
+
 async def resolve_entities() -> dict:
     """Main identity resolution pipeline. Returns run stats."""
     targets = await load_collection_targets()
@@ -287,44 +328,8 @@ async def resolve_entities() -> dict:
                             confidence=20.0,
                         ))
 
-    # Phase 4: Try to merge single-profile entities via name fuzzy match
-    # (only if a second independent signal exists)
     singles = [e for e in entities if len(e.profiles) == 1]
-    for i, e1 in enumerate(singles):
-        for e2 in singles[i + 1:]:
-            p1, p2 = e1.profiles[0], e2.profiles[0]
-            if p1.source == p2.source:
-                continue
-            if not p1.name or not p2.name:
-                continue
-            # A shared name only counts toward a merge if it's a distinctive full
-            # name — never a generic "b"/"mike" (see name_is_distinctive).
-            if not (name_is_distinctive(p1.name) and name_is_distinctive(p2.name)):
-                continue
-            score = fuzz.token_sort_ratio(p1.name, p2.name)
-            if score >= NAME_FUZZY_MIN_SCORE:
-                # Name alone is insufficient — check for a second signal type
-                has_other = False
-                combined = e1.signals + e2.signals
-                for s in combined:
-                    if s.signal_type != "real_name_fuzzy":
-                        has_other = True
-                        break
-                if has_other:
-                    e1.profiles.extend(e2.profiles)
-                    e1.signals.extend(e2.signals)
-                    e1.signals.append(SignalMatch(
-                        signal_type="real_name_fuzzy",
-                        source_platform=p1.source,
-                        target_platform=p2.source,
-                        source_record_id=p1.platform_id,
-                        target_record_id=p2.platform_id,
-                        value=f"{p1.name} ~ {p2.name} ({score}%)",
-                        confidence=15.0,
-                    ))
-                    e2.profiles.clear()
-                    e2.signals.clear()
-
+    _merge_singleton_candidates_by_name(singles)
     entities = [e for e in entities if e.profiles]
 
     # Phase 4.5: Link username-less profiles (WhatsApp) to entities.
