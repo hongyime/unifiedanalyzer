@@ -91,7 +91,7 @@ def test_timeout_defaults_carried_by_specs():
     by_name = {p.name: p for p in PHASES}
     assert by_name["timeline"].timeout_s == 3600
     assert by_name["media_pdf_images"].timeout_s == 600
-    assert by_name["resolve_entities"].timeout_s is None
+    assert by_name["resolve_entities"].timeout_s == 3600
     assert by_name["lexical_nlp"].resource_class == "cpu"
     assert by_name["timeline"].resource_class == "collector_db"
     assert set(MODES) == {"incremental", "full_resolution"}

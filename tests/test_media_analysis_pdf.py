@@ -31,6 +31,27 @@ def test_extract_pdf_text_skips_non_pdf_without_invoking_parser(monkeypatch, tmp
     assert media_analysis._extract_pdf_text(path) == ""
 
 
+def test_extract_pdf_text_replaces_lone_surrogates(monkeypatch, tmp_path: Path):
+    path = tmp_path / "surrogate.pdf"
+    path.write_bytes(b"%PDF-1.7\n")
+
+    class _Page:
+        def extract_text(self):
+            return "ok \udcff lone \ud83d end"
+
+    class _Reader:
+        def __init__(self, _path):
+            self.pages = [_Page()]
+
+    monkeypatch.setattr(media_analysis.pypdf, "PdfReader", _Reader)
+
+    text = media_analysis._extract_pdf_text(path)
+
+    text.encode("utf-8")  # must not raise (was: Postgres DataError at upsert)
+    assert "ok" in text and "end" in text
+    assert all(not (0xD800 <= ord(c) <= 0xDFFF) for c in text)
+
+
 @pytest.mark.asyncio
 async def test_entity_text_corpus_reloads_all_saved_text_rows(monkeypatch):
     class _Connection:
