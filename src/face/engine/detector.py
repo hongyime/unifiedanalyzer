@@ -88,14 +88,14 @@ class FaceDetector:
             model_name: InsightFace model name (buffalo_l, buffalo_m, etc.).
             providers: ONNX runtime providers (CUDAExecutionProvider, CPUExecutionProvider).
             root: InsightFace model cache root. Defaults to FACE_MODEL_ROOT env
-                (Z: drive) so the ~300MB model download stays off the
-                space-constrained C: drive. InsightFace stores models under
+                (seagate storage disk) so the ~300MB model download stays off the
+                space-constrained system drive. InsightFace stores models under
                 "{root}/models".
         """
         if providers is None:
             providers = ['CPUExecutionProvider']
         if root is None:
-            root = os.getenv("FACE_MODEL_ROOT", "Z:/unifiedanalyzer/media_derived/faces")
+            root = os.getenv("FACE_MODEL_ROOT", "/media/seagatefatgreenNADD046Gunified/unifiedanalyzer/media_derived/faces")
 
         logger.info(f"Initializing FaceDetector with model: {model_name} (root={root})")
 

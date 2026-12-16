@@ -31,7 +31,7 @@ from typing import Iterable
 
 logger = logging.getLogger(__name__)
 
-DECISION_LOG_DIR = Path(os.getenv("ANALYZER_DECISION_LOG_DIR", "Z:/unifiedanalyzer/decisions"))
+DECISION_LOG_DIR = Path(os.getenv("ANALYZER_DECISION_LOG_DIR", "/media/seagatefatgreenNADD046Gunified/unifiedanalyzer/decisions"))
 DECISION_EVENT_SCHEMA_VERSION = 1
 _DECISION_EVENT_REQUIRED_FIELDS = {
     "schema_version",

@@ -23,8 +23,7 @@ DEFAULT_RETENTION: dict[BackupKind, int] = {
     "weekly": 4,
     "monthly": 3,
 }
-DEFAULT_BACKUP_ROOT_WINDOWS = Path(r"Z:\unifiedanalyzer\backups\db")
-DEFAULT_BACKUP_ROOT_POSIX = Path("/app/backups/db")
+DEFAULT_BACKUP_ROOT = Path("/media/seagatefatgreenNADD046Gunified/unifiedanalyzer/backups/db")
 # Derived + recomputable from timeline_events (embed/text backfills), NOT
 # deprecated: both tables are required at runtime. Excluded only for dump size.
 DEFAULT_EXCLUDE_TABLE_DATA: tuple[str, ...] = (
@@ -138,9 +137,7 @@ class BackupRunResult:
 
 
 def _default_backup_root() -> Path:
-    if os.name == "nt":
-        return DEFAULT_BACKUP_ROOT_WINDOWS
-    return DEFAULT_BACKUP_ROOT_POSIX
+    return DEFAULT_BACKUP_ROOT
 
 
 def _env_int(key: str, override: int | None, default: int) -> int:

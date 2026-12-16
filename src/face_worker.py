@@ -145,7 +145,7 @@ def _get_cached_face_detector(
     if providers is None:
         providers = ("CPUExecutionProvider",)
     if root is None:
-        root = os.getenv("FACE_MODEL_ROOT", "Z:/unifiedanalyzer/media_derived/faces")
+        root = os.getenv("FACE_MODEL_ROOT", "/media/seagatefatgreenNADD046Gunified/unifiedanalyzer/media_derived/faces")
 
     thresholds = (
         float(os.getenv("FACE_MIN_AREA_RATIO", "0.05")),

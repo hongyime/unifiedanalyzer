@@ -821,12 +821,12 @@ _MIN_EMBEDDED_IMAGE_DIM = 100
 
 
 # Embedded-image bytes are written to the derived dir, which on the dockerized
-# stack is a Windows bind-mount (Z:) through Docker Desktop's WSL2 layer — slow
+# stack is a host bind-mount (seagate disk) — slow
 # PER FILE (~200ms+), and a single PDF can yield 100s of images. doc.extract_image
 # returns the already-stored bytes (no decode), so the write latency dominates.
 # Dispatch the independent writes to a small thread pool so that latency overlaps
-# (~4x measured). Writes still go to Z: only — nothing is written into the
-# container's own (C:-backed) layer, so the docker image/vhdx does not grow.
+# (~4x measured). Writes still go to the host disk only — nothing is written into the
+# container's own layer, so the docker image does not grow.
 _PDF_WRITE_WORKERS = int(os.getenv("MEDIA_PDF_WRITE_WORKERS", "8"))
 _pdf_write_pool = concurrent.futures.ThreadPoolExecutor(
     max_workers=_PDF_WRITE_WORKERS, thread_name_prefix="pdf-img-write"

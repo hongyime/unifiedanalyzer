@@ -35,7 +35,7 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MODEL_ROOT = os.getenv("FACE_MODEL_ROOT", "Z:/unifiedanalyzer/media_derived/faces")
+DEFAULT_MODEL_ROOT = os.getenv("FACE_MODEL_ROOT", "/media/seagatefatgreenNADD046Gunified/unifiedanalyzer/media_derived/faces")
 DEFAULT_FILENAME = "deepfake_detector.onnx"
 DEFAULT_URL = (
     "https://huggingface.co/prithivMLmods/Deepfake-Detection-Exp-02-22-ONNX/"

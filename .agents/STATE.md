@@ -26,6 +26,12 @@ SPEC batches 1-6, triage T00-T13) archived verbatim in
   for the telegram/whatsapp bump; restarted again with scheduler+analyzer
   after the hardening commit/push (running incremental superseded per
   prior pattern, delta-only redo).
+- **Z: purge 2026-12-16:** all code/.env defaults now seagate paths
+  (containers always overrode via compose); stray repo-local `Z:` tree
+  (465M duplicate model, root-owned) removed — canonical copy verified on
+  seagate. `FACE_STORAGE_ROOT` added to compose analyzer+face_worker.
+  Legacy `Z:` stored paths still parse. Windows-only ps1 helpers in
+  `docker/` intentionally keep Z: (they run on Windows hosts).
 
 ## 2026-12-16 leftovers triage (this batch)
 1. **resolve_entities RESOLVED LIVE.** Was `skipped/TimeoutError` after 1565s

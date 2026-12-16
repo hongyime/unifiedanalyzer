@@ -52,7 +52,7 @@ def _default_model_dir() -> Path:
     """Where the ONNX + tokenizer files live on disk.
 
     Defaults to ${MEDIA_DERIVED_PATH}/models/text_embedder (bind-mounted onto
-    Z:/unifiedanalyzer/media_derived/models/text_embedder on the host, which
+    /media/seagatefatgreenNADD046Gunified/unifiedanalyzer/media_derived on the host, which
     the docker stack sees at /app/media_derived). Override with
     TEXT_EMBED_MODEL_PATH for tests / a co-located dev model.
     """

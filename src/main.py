@@ -57,7 +57,7 @@ def main():
     backup.add_argument("--kind", choices=["auto", "daily", "weekly", "monthly"],
                         default="daily", help="Backup cadence bucket (default: daily)")
     backup.add_argument("--backup-dir", type=str, default=None,
-                        help="Backup root (default: ANALYZER_DB_BACKUP_DIR or Z:/unifiedanalyzer/backups/db)")
+                        help="Backup root (default: ANALYZER_DB_BACKUP_DIR or /media/seagatefatgreenNADD046Gunified/unifiedanalyzer/backups/db)")
     backup.add_argument("--database-url", type=str, default=None,
                         help="Override ANALYZER_DATABASE_URL")
     backup.add_argument("--pg-dump-bin", type=str, default=None,

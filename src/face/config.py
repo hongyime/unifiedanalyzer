@@ -19,15 +19,14 @@ class Settings(BaseSettings):
     """Application settings loaded from environment variables."""
     
     # Storage Paths — accept HOST_FACE_STORAGE (.env) or FACE_STORAGE_ROOT (.env.example) for back-compat
-    # Default on Z: — the storage drive (Y: migration abandoned 2026-06-19,
-    # see memory: storage-derived-on-z). All growing face artifacts (crops,
-    # FAISS, thumbs) live on Z:, never C:.
+    # Default on the seagate storage disk. All growing face artifacts (crops,
+    # FAISS, thumbs) live there, never the system drive.
     face_storage_root: str = Field(
-        default="Z:/unifiedanalyzer/media_derived/faces",
+        default="/media/seagatefatgreenNADD046Gunified/unifiedanalyzer/media_derived/faces",
         validation_alias=AliasChoices("FACE_STORAGE_ROOT", "HOST_FACE_STORAGE"),
     )
     postgres_data_path: str = "./postgres_data"
-    app_root: str = "C:/facetracker"
+    app_root: str = "/media/seagatefatgreenNADD046Gunified/unifiedanalyzer"
     
     # Drive Sources
     drive_sources: List[DriveSource] = []

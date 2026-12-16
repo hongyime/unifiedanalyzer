@@ -34,8 +34,8 @@ logging.basicConfig(
 )
 logger = logging.getLogger("watch_refill_backfill")
 
-# Z:/unifiedcollector — the dir that CONTAINS "media/". Same env the pipeline uses.
-_MEDIA_ROOT = Path(os.getenv("COLLECTOR_MEDIA_ROOT", "Z:/unifiedcollector")) / "media"
+# Seagate collector root — the dir that CONTAINS "media/". Same env the pipeline uses.
+_MEDIA_ROOT = Path(os.getenv("COLLECTOR_MEDIA_ROOT", "/media/seagatefatgreenNADD046Gunified/unifiedcollector")) / "media"
 
 
 def _count_files(root: Path) -> int:

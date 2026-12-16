@@ -32,7 +32,7 @@ import numpy as np
 
 logger = logging.getLogger(__name__)
 
-FACE_MODEL_ROOT_DEFAULT = "Z:/unifiedanalyzer/media_derived/faces"
+FACE_MODEL_ROOT_DEFAULT = "/media/seagatefatgreenNADD046Gunified/unifiedanalyzer/media_derived/faces"
 GAN_MODEL_FILENAME_DEFAULT = "deepfake_detector.onnx"
 GAN_MODEL_VERSION = "prithivMLmods_deepfake_vit_v1"
 

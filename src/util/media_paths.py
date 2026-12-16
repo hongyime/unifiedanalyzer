@@ -2,10 +2,10 @@ import os
 import re
 from pathlib import Path
 
-COLLECTOR_MEDIA_ROOT = os.getenv("COLLECTOR_MEDIA_ROOT", "Z:/unifiedcollector")
+COLLECTOR_MEDIA_ROOT = os.getenv("COLLECTOR_MEDIA_ROOT", "/media/seagatefatgreenNADD046Gunified/unifiedcollector")
 _MEDIA_CONFINEMENT_ROOT = (Path(COLLECTOR_MEDIA_ROOT) / "media").resolve()
 
-MEDIA_DERIVED_PATH = Path(os.getenv("MEDIA_DERIVED_PATH", "Z:/unifiedanalyzer/media_derived")).resolve()
+MEDIA_DERIVED_PATH = Path(os.getenv("MEDIA_DERIVED_PATH", "/media/seagatefatgreenNADD046Gunified/unifiedanalyzer/media_derived")).resolve()
 PDF_IMAGE_DIR = MEDIA_DERIVED_PATH / "pdf_images"
 VIDEO_FRAME_DIR = MEDIA_DERIVED_PATH / "video_frames"
 MODEL_DIR = MEDIA_DERIVED_PATH / "models"

@@ -91,8 +91,8 @@ graph TD
 | **face_worker** | `python -m src.face_worker loop` | InsightFace over collector media + drive scanning, writing to `facetracker.images/faces` + `public.entity_faces`. |
 
 Derived artifacts (face crops, FAISS index, ONNX models, PDF/video frames) live on
-**Z:** (`Z:/unifiedanalyzer/media_derived`). Collector source media is read-only
-from `Z:/unifiedcollector/media`. Nothing growing is written to the
+**Seagate disk** (`/media/seagatefatgreenNADD046Gunified/unifiedanalyzer/media_derived`). Collector source media is read-only
+from `/media/seagatefatgreenNADD046Gunified/unifiedcollector/media`. Nothing growing is written to the
 space-constrained C: drive.
 
 The scheduler and face_worker containers accept dynamic resource caps via
