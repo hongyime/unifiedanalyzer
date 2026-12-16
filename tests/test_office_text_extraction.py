@@ -25,6 +25,29 @@ def test_extract_office_text_graceful_on_corrupt_file(tmp_path):
     assert ma._extract_office_text(p, "xlsx") == ""
 
 
+def test_extract_docx_replaces_lone_surrogates(monkeypatch, tmp_path):
+    class _Para:
+        text = "ok \udcff lone end"
+
+    class _Doc:
+        def __init__(self, _path):
+            self.paragraphs = [_Para()]
+            self.tables = []
+
+    class _Docx:
+        Document = _Doc
+
+    monkeypatch.setattr(ma, "_docx", _Docx)
+    p = tmp_path / "x.docx"
+    p.write_bytes(b"")
+
+    text = ma._extract_office_text(p, "docx")
+
+    text.encode("utf-8")  # must not raise (was: Postgres DataError at upsert)
+    assert "ok" in text and "end" in text
+    assert all(not (0xD800 <= ord(c) <= 0xDFFF) for c in text)
+
+
 @pytest.mark.skipif(not _HAS_OPENPYXL, reason="openpyxl not installed in this env")
 def test_extract_xlsx_real(tmp_path):
     import openpyxl

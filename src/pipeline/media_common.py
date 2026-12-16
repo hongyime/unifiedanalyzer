@@ -59,6 +59,12 @@ for _d in (PDF_IMAGE_DIR, VIDEO_FRAME_DIR, MODEL_DIR):
 
 
 
+def sanitize_pg_text(text: str) -> str:
+    # Extractors can emit lone surrogates (pypdf, malformed XML entities in
+    # office parsers); Postgres rejects them at encode time (DataError).
+    return text.encode("utf-8", "replace").decode("utf-8")
+
+
 async def build_entity_lookup() -> dict[tuple[str, str], str]:
     """(source, media_items.entity_id) -> analyzer entity_id.
 

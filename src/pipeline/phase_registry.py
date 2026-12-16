@@ -98,7 +98,10 @@ PHASE_RESOURCE_CLASSES: dict[str, str] = {
 # resolve_entities: full-mode sync fuzzy stretches (Phases 3-4.5) run past the
 # 600s global cap before Phase 5 persist; the cancellation only landed at the
 # next await, so every full run recorded skipped/TimeoutError.
-PHASE_TIMEOUT_DEFAULTS: dict[str, int] = {"timeline": 3600, "media_pdf_images": 600, "resolve_entities": 3600}
+# telegram/whatsapp_group_graph: legitimately need ~570s at current data
+# volume (14d ok-max 566s/574s) and clip at the 600s cap as data grows
+# (skipped/TimeoutError 2x each); 1200s is 2x measured max, not a blank cheque.
+PHASE_TIMEOUT_DEFAULTS: dict[str, int] = {"timeline": 3600, "media_pdf_images": 600, "resolve_entities": 3600, "telegram_group_graph": 1200, "whatsapp_group_graph": 1200}
 
 
 @dataclass(frozen=True)

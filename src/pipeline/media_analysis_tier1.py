@@ -51,6 +51,7 @@ from src.pipeline.media_common import (
     fetch_unprocessed_media,
     lookup_entity,
     resolve_media_path,
+    sanitize_pg_text,
     upsert_media_analysis,
 )
 
@@ -112,7 +113,7 @@ def _ocr_image(path) -> str:
     if result.returncode != 0:
         logger.debug("tesseract failed: %s", result.stderr.decode(errors="replace")[:300])
         return ""
-    return result.stdout.decode("utf-8", errors="replace")
+    return sanitize_pg_text(result.stdout.decode("utf-8", errors="replace"))
 
 
 @media_stage("media_ocr")

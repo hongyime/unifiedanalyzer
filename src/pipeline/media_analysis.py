@@ -55,6 +55,7 @@ from src.pipeline.media_common import (
     fetch_unprocessed_media,
     lookup_entity,
     resolve_media_path,
+    sanitize_pg_text,
     upsert_media_analysis,
 )
 
@@ -647,9 +648,7 @@ def _extract_pdf_text(path) -> str:
         text = "\n".join(parts)[:_MAX_PDF_TEXT_LEN]
     except Exception:
         logger.debug("PDF text extraction failed for %s", path, exc_info=True)
-    # pypdf can emit lone surrogates, which Postgres rejects at encode time
-    # (DataError); replace unencodable chars so one bad PDF can't poison the batch.
-    return text.encode("utf-8", "replace").decode("utf-8")
+    return sanitize_pg_text(text)
 
 
 _OFFICE_CONTENT_TYPES = [(None, "docx"), (None, "xlsx"), (None, "pptx")]
@@ -671,7 +670,7 @@ def _extract_office_text(path, kind: str) -> str:
             for table in getattr(doc, "tables", []):
                 for row in table.rows:
                     parts.extend(c.text for c in row.cells if c.text)
-            return "\n".join(parts)[:_MAX_OFFICE_TEXT_LEN]
+            return sanitize_pg_text("\n".join(parts)[:_MAX_OFFICE_TEXT_LEN])
         if kind == "xlsx" and _openpyxl is not None:
             wb = _openpyxl.load_workbook(str(path), read_only=True, data_only=True)
             parts, total = [], 0
@@ -688,7 +687,7 @@ def _extract_office_text(path, kind: str) -> str:
                 if total >= _MAX_OFFICE_TEXT_LEN:
                     break
             wb.close()
-            return " ".join(parts)[:_MAX_OFFICE_TEXT_LEN]
+            return sanitize_pg_text(" ".join(parts)[:_MAX_OFFICE_TEXT_LEN])
         if kind == "pptx" and _pptx is not None:
             prs = _pptx.Presentation(str(path))
             parts = []
@@ -699,7 +698,7 @@ def _extract_office_text(path, kind: str) -> str:
                             line = "".join(r.text for r in para.runs if r.text)
                             if line:
                                 parts.append(line)
-            return "\n".join(parts)[:_MAX_OFFICE_TEXT_LEN]
+            return sanitize_pg_text("\n".join(parts)[:_MAX_OFFICE_TEXT_LEN])
     except Exception:
         logger.debug("office text extraction failed for %s (%s)", path, kind, exc_info=True)
     return ""
