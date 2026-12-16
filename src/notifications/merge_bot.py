@@ -25,6 +25,7 @@ import logging
 import os
 import urllib.error
 import urllib.request
+from functools import partial
 
 import anyio
 
@@ -33,6 +34,26 @@ from src.notifications.merge_bot_lookup import whois_lookup as _whois_lookup
 from src.notifications.merge_bot_polling import run_callback_poller
 
 logger = logging.getLogger(__name__)
+
+
+async def _reply_in_origin_topic(
+    chat_id: int | str,
+    text: str,
+    message_id: int,
+    message_thread_id: int | None,
+) -> None:
+    if message_thread_id is None:
+        await asyncio.to_thread(telegram.reply_message_sync, chat_id, text, message_id)
+        return
+    await asyncio.to_thread(
+        partial(
+            telegram.reply_message_sync,
+            chat_id,
+            text,
+            message_id,
+            message_thread_id=message_thread_id,
+        )
+    )
 
 # ---------------------------------------------------------------------------
 # Token store — in-memory (does not survive scheduler restart; noted in docs)
@@ -157,6 +178,7 @@ async def _handle_callback(cq: dict) -> None:
     msg = cq.get("message") or {}
     chat_id = (msg.get("chat") or {}).get("id")
     message_id = msg.get("message_id")
+    message_thread_id = msg.get("message_thread_id")
 
     # Authorized-user gating: only allow-listed Telegram ids may act on cards.
     from_id = str((cq.get("from") or {}).get("id", ""))
@@ -199,23 +221,24 @@ async def _handle_callback(cq: dict) -> None:
     # Reserve before the first await so concurrent presses cannot apply twice.
     _in_flight.add(token)
     try:
-        spinner_text = "Merging…" if decision == "y" else "Marking not same…"
+        spinner_text = "Merging records…" if decision == "y" else "Keeping separate…"
         await anyio.to_thread.run_sync(telegram.answer_callback_query, cq_id, spinner_text)
         result = await (_apply_merge(id_a, id_b) if decision == "y" else _apply_dismiss(id_a, id_b))
         if not result.get("ok"):
             logger.warning("merge-bot: decision failed for token=%s", token)
             if chat_id and message_id:
                 error = html.escape(str(result.get("error", "unknown"))[:200])
-                await anyio.to_thread.run_sync(
-                    telegram.reply_message_sync, chat_id,
-                    f"❌ Decision could not be confirmed: {error}. Please retry or check the dashboard.",
+                await _reply_in_origin_topic(
+                    chat_id,
+                    f"× <b>REVIEW · NOT CONFIRMED</b>\nReason: <code>{error}</code>\nNext: retry or inspect the dashboard.",
                     message_id,
+                    message_thread_id,
                 )
             return
 
         _resolved.add(token)
-        new_text = ("✅ <b>Merged</b> — decision recorded." if decision == "y"
-                    else "🚫 <b>Marked not same person</b> — decision recorded.")
+        new_text = ("✓ <b>REVIEW · MERGED</b>\nDecision recorded." if decision == "y"
+                    else "✓ <b>REVIEW · KEPT SEPARATE</b>\nDecision recorded.")
         if chat_id and message_id:
             await anyio.to_thread.run_sync(telegram.edit_message_text, chat_id, message_id, new_text)
             try:
@@ -227,7 +250,7 @@ async def _handle_callback(cq: dict) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Command-center: message handler (/whois, /digest)
+# Command-center: message handler (/whois, /digest, /help)
 # ---------------------------------------------------------------------------
 
 
@@ -237,6 +260,7 @@ async def _handle_message(msg: dict) -> None:
     Supported commands:
       /whois <handle-or-name>  — entity lookup card
       /digest                  — on-demand identity digest
+      /help                    — command reference
 
     All sends use telegram.reply_message_sync (→ asyncio.to_thread).
     Un-authorized senders get a brief rejection; all other text is ignored.
@@ -244,6 +268,7 @@ async def _handle_message(msg: dict) -> None:
     from_id = str((msg.get("from") or {}).get("id", ""))
     chat_id = (msg.get("chat") or {}).get("id")
     message_id = msg.get("message_id")
+    message_thread_id = msg.get("message_thread_id")
     text = (msg.get("text") or "").strip()
 
     if not text.startswith("/"):
@@ -259,9 +284,7 @@ async def _handle_message(msg: dict) -> None:
             else f"\u26d4 Not authorized (id {html.escape(from_id)})."
         )
         if chat_id and message_id:
-            await asyncio.to_thread(
-                telegram.reply_message_sync, chat_id, reject, message_id
-            )
+            await _reply_in_origin_topic(chat_id, reject, message_id, message_thread_id)
         return
 
     # Parse command (strip @botname suffix Telegram appends in group chats)
@@ -280,30 +303,39 @@ async def _handle_message(msg: dict) -> None:
                 logger.exception("merge-bot: /whois lookup failed for %r", arg)
                 reply = f"\u274c Lookup error: <code>{html.escape(str(exc)[:200])}</code>"
         if chat_id and message_id:
-            await asyncio.to_thread(
-                telegram.reply_message_sync, chat_id, reply, message_id
-            )
+            await _reply_in_origin_topic(chat_id, reply, message_id, message_thread_id)
 
     elif cmd == "/digest":
         logger.info("merge-bot: /digest requested by %s", from_id)
         try:
             from src.notifications.alerts import build_identity_digest, notify_identity_digest
             d = await build_identity_digest()
-            ok = await notify_identity_digest(d)
+            ok = await notify_identity_digest(d, thread_id=message_thread_id)
             if not ok and chat_id and message_id:
-                await asyncio.to_thread(
-                    telegram.reply_message_sync,
+                await _reply_in_origin_topic(
                     chat_id,
-                    "\u274c Digest send failed (check scheduler logs).",
+                    "× <b>DIGEST · NOT SENT</b>\nNext: check scheduler logs.",
                     message_id,
+                    message_thread_id,
                 )
         except Exception as exc:
             logger.exception("merge-bot: /digest failed")
             if chat_id and message_id:
-                await asyncio.to_thread(
-                    telegram.reply_message_sync,
+                await _reply_in_origin_topic(
                     chat_id,
-                    f"\u274c Digest error: <code>{html.escape(str(exc)[:200])}</code>",
+                    f"× <b>DIGEST · ERROR</b>\nReason: <code>{html.escape(str(exc)[:200])}</code>",
                     message_id,
+                    message_thread_id,
                 )
+    elif cmd == "/help":
+        if chat_id and message_id:
+            await _reply_in_origin_topic(
+                chat_id,
+                "<b>⌘ COMMAND DESK</b>\n"
+                "<code>/whois &lt;name or handle&gt;</code> — find a person\n"
+                "<code>/digest</code> — send the current identity digest\n"
+                "<code>/help</code> — show this command list",
+                message_id,
+                message_thread_id,
+            )
     # Any other /command is silently ignored

@@ -135,8 +135,8 @@ def _format_window(value: Any) -> str:
 
 
 def format_stream_alert_notification(rows: list[dict[str, Any]], *, dashboard_url: str) -> str:
-    lines = [f"\U0001f514 <b>Stream alert digest</b>", f"{len(rows)} grouped alert(s) ready for triage."]
-    for row in rows[:12]:
+    lines = [f"<b>! ALERTS · {len(rows)} GROUPED</b>"]
+    for row in rows[:4]:
         detail = _detail_dict(row.get("detail"))
         alert_type = str(row.get("alert_type") or "alert").replace("_", " ").title()
         source = html.escape(str(row.get("source") or "unknown source"))
@@ -151,9 +151,9 @@ def format_stream_alert_notification(rows: list[dict[str, Any]], *, dashboard_ur
             f"• <b>{html.escape(alert_type)}</b> on {source}{target}: "
             f"{count:,} signal(s), window {html.escape(window)}."
         )
-    if len(rows) > 12:
-        lines.append(f"...and {len(rows) - 12} more grouped alert(s).")
-    lines.append(f"\n{html.escape(dashboard_url)}/alerts")
+    if len(rows) > 4:
+        lines.append(f"…and {len(rows) - 4} more grouped alerts")
+    lines.append(f"Open alerts: {html.escape(dashboard_url)}/alerts")
     return "\n".join(lines)
 
 

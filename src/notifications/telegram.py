@@ -15,6 +15,9 @@ _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _BOT_TOKEN: str | None = None
 _CHAT_ID: str | None = None
 _THREAD_ID: int | None = None
+_THREAD_ERROR: str | None = None
+_TOPIC_THREADS: dict[str, int | None] = {}
+_TOPIC_ERRORS: dict[str, str] = {}
 _TAILSCALE_IP: str | None = None
 _API_PORT: str = "8002"
 # The collector-health alert links to the UnifiedCollector dashboard (a separate
@@ -22,15 +25,54 @@ _API_PORT: str = "8002"
 # :8002 dashboard. Configurable via COLLECTOR_DASHBOARD_PORT.
 _COLLECTOR_PORT: str = "8700"
 
+# Forum topics are optional.  A deployment with only TELEGRAM_THREAD_ID keeps
+# its current single-topic behavior until these per-area values are configured.
+_TOPIC_ENV_BY_MESSAGE_TYPE = {
+    "startup": "TELEGRAM_TOPIC_OPERATIONS_ID",
+    "shutdown": "TELEGRAM_TOPIC_OPERATIONS_ID",
+    "run_summary": "TELEGRAM_TOPIC_OPERATIONS_ID",
+    "status": "TELEGRAM_TOPIC_OPERATIONS_ID",
+    "new_alerts": "TELEGRAM_TOPIC_ALERTS_ID",
+    "stream_alerts": "TELEGRAM_TOPIC_ALERTS_ID",
+    "collector_health": "TELEGRAM_TOPIC_ALERTS_ID",
+    "error": "TELEGRAM_TOPIC_ALERTS_ID",
+    "bio_mentions": "TELEGRAM_TOPIC_ALERTS_ID",
+    "calibration_ready": "TELEGRAM_TOPIC_ALERTS_ID",
+    "merge_candidate": "TELEGRAM_TOPIC_REVIEW_ID",
+    "daily_digest": "TELEGRAM_TOPIC_DIGESTS_ID",
+    "identity_digest": "TELEGRAM_TOPIC_DIGESTS_ID",
+}
+
+
+def _thread_id_from_env(name: str) -> tuple[int | None, str | None]:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return None, None
+    try:
+        value = int(raw)
+    except ValueError:
+        return None, f"invalid {name}: expected a positive integer"
+    if value <= 0:
+        return None, f"invalid {name}: expected a positive integer"
+    return value, None
+
 
 def _get_config():
-    global _BOT_TOKEN, _CHAT_ID, _THREAD_ID, _TAILSCALE_IP, _API_PORT, _COLLECTOR_PORT
+    global _BOT_TOKEN, _CHAT_ID, _THREAD_ID, _THREAD_ERROR, _TOPIC_THREADS, _TOPIC_ERRORS
+    global _TAILSCALE_IP, _API_PORT, _COLLECTOR_PORT
     _BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
     _CHAT_ID = os.getenv("TELEGRAM_CHAT_ID")
     _API_PORT = os.getenv("API_PORT", "8002")
     _COLLECTOR_PORT = os.getenv("COLLECTOR_DASHBOARD_PORT", "8700")
-    thread = os.getenv("TELEGRAM_THREAD_ID")
-    _THREAD_ID = int(thread) if thread else None
+    _THREAD_ID, _THREAD_ERROR = _thread_id_from_env("TELEGRAM_THREAD_ID")
+    _TOPIC_THREADS = {}
+    _TOPIC_ERRORS = {}
+    for env_name in set(_TOPIC_ENV_BY_MESSAGE_TYPE.values()):
+        thread_id, error = _thread_id_from_env(env_name)
+        _TOPIC_THREADS[env_name] = thread_id
+        if error:
+            _TOPIC_ERRORS[env_name] = error
+            logger.warning("Telegram topic configuration error: %s", error)
     if not _BOT_TOKEN or not _CHAT_ID:
         return False
     # Prefer an explicit TAILSCALE_IP env over CLI detection: the `tailscale`
@@ -39,6 +81,25 @@ def _get_config():
     # when the alert is opened from a phone / another machine).
     _TAILSCALE_IP = os.getenv("TAILSCALE_IP") or _detect_tailscale_ip()
     return True
+
+
+def _thread_id_for(message_type: str, explicit_thread_id: int | None = None) -> tuple[int | None, str | None]:
+    if explicit_thread_id is not None:
+        if explicit_thread_id <= 0:
+            return None, "invalid explicit Telegram topic id: expected a positive integer"
+        return explicit_thread_id, None
+
+    env_name = _TOPIC_ENV_BY_MESSAGE_TYPE.get(message_type)
+    if env_name:
+        if env_name in _TOPIC_ERRORS:
+            return None, _TOPIC_ERRORS[env_name]
+        topic_id = _TOPIC_THREADS.get(env_name)
+        if topic_id is not None:
+            return topic_id, None
+
+    if _THREAD_ERROR:
+        return None, _THREAD_ERROR
+    return _THREAD_ID, None
 
 
 def _detect_tailscale_ip() -> str | None:
@@ -118,6 +179,7 @@ def _send_sync(
     text: str,
     parse_mode: str = "HTML",
     reply_markup: dict | None = None,
+    thread_id: int | None = None,
 ) -> tuple[bool, int | None, str | None]:
     url = f"https://api.telegram.org/bot{_BOT_TOKEN}/sendMessage"
     payload: dict = {
@@ -129,8 +191,8 @@ def _send_sync(
     payload["disable_web_page_preview"] = True
     if reply_markup is not None:
         payload["reply_markup"] = reply_markup
-    if _THREAD_ID:
-        payload["message_thread_id"] = _THREAD_ID
+    if thread_id is not None:
+        payload["message_thread_id"] = thread_id
 
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
@@ -151,7 +213,7 @@ def _send_sync(
         body = e.read().decode("utf-8", errors="replace")[:200]
         if e.code == 400 and "parse entities" in body and parse_mode:
             logger.warning("Telegram HTML parse failed, retrying as plain text")
-            return _send_sync(text, parse_mode=None, reply_markup=reply_markup)
+            return _send_sync(text, parse_mode=None, reply_markup=reply_markup, thread_id=thread_id)
         logger.warning("Telegram send failed: %s %s", e.code, body)
         return False, None, f"{e.code} {body}"
     except Exception:
@@ -199,18 +261,30 @@ async def send(
     related_run_id: str | None = None,
     related_alert_id: str | None = None,
     pin: bool = False,
+    thread_id: int | None = None,
 ) -> bool:
-    if not _BOT_TOKEN:
-        if not _get_config():
-            await _audit_send(
-                text=text,
-                message_type=message_type,
-                status="skipped",
-                related_run_id=related_run_id,
-                related_alert_id=related_alert_id,
-                error="telegram_not_configured",
-            )
-            return False
+    if (not _BOT_TOKEN or not _CHAT_ID) and not _get_config():
+        await _audit_send(
+            text=text,
+            message_type=message_type,
+            status="skipped",
+            related_run_id=related_run_id,
+            related_alert_id=related_alert_id,
+            error="telegram_not_configured",
+        )
+        return False
+    resolved_thread_id, topic_error = _thread_id_for(message_type, thread_id)
+    if topic_error:
+        logger.warning("Telegram send skipped for %s: %s", message_type, topic_error)
+        await _audit_send(
+            text=text,
+            message_type=message_type,
+            status="failed",
+            related_run_id=related_run_id,
+            related_alert_id=related_alert_id,
+            error=topic_error,
+        )
+        return False
     # Dynamic backoff: honor Telegram's 429 retry_after and retry the SAME send
     # (never drop the message) up to a bounded count. Prevents the burst-429
     # storm that silently lost merge-review cards.
@@ -218,7 +292,9 @@ async def send(
     message_id = None
     error = None
     for _attempt in range(_SEND_MAX_RETRIES + 1):
-        ok, message_id, error = await asyncio.to_thread(_send_sync, text, parse_mode, reply_markup)
+        ok, message_id, error = await asyncio.to_thread(
+            _send_sync, text, parse_mode, reply_markup, resolved_thread_id,
+        )
         if ok:
             break
         retry_after = _parse_retry_after(error)
@@ -374,12 +450,17 @@ def reply_message_sync(
     chat_id: int | str,
     text: str,
     reply_to_message_id: int | None = None,
+    message_thread_id: int | None = None,
 ) -> dict:
     """Send an HTML reply to *chat_id*, optionally quoting *reply_to_message_id*.
 
     Called via asyncio.to_thread from the command-center message handler.
     """
     _get_config()
+    thread_id, topic_error = _thread_id_for("general", message_thread_id)
+    if topic_error:
+        logger.warning("Telegram reply skipped: %s", topic_error)
+        return {"ok": False, "error": topic_error}
     payload: dict = {
         "chat_id": chat_id,
         "text": text[:4096],
@@ -388,6 +469,6 @@ def reply_message_sync(
     }
     if reply_to_message_id:
         payload["reply_to_message_id"] = reply_to_message_id
-    if _THREAD_ID:
-        payload["message_thread_id"] = _THREAD_ID
+    if thread_id is not None:
+        payload["message_thread_id"] = thread_id
     return _bot_post("sendMessage", payload)

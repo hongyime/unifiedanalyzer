@@ -27,13 +27,17 @@ def _fresh():
     return mb
 
 
-def _msg(text: str, from_id: int = 9998, chat_id: int = -100123, message_id: int = 1) -> dict:
-    return {
+def _msg(text: str, from_id: int = 9998, chat_id: int = -100123, message_id: int = 1,
+         message_thread_id: int | None = None) -> dict:
+    message = {
         "from": {"id": from_id},
         "chat": {"id": chat_id},
         "message_id": message_id,
         "text": text,
     }
+    if message_thread_id is not None:
+        message["message_thread_id"] = message_thread_id
+    return message
 
 
 # ---------------------------------------------------------------------------
@@ -177,6 +181,26 @@ async def test_non_command_text_ignored(monkeypatch):
         await mb._handle_message(_msg("hello there", from_id=111222333))
 
     assert not to_thread_called, "Non-command text must be silently ignored"
+
+
+@pytest.mark.asyncio
+async def test_help_replies_in_origin_topic(monkeypatch):
+    mb = _fresh()
+    reply_calls: list[tuple[tuple, dict]] = []
+
+    def fake_reply(*args, **kwargs):
+        reply_calls.append((args, kwargs))
+        return {"ok": True}
+
+    monkeypatch.setattr(mb.telegram, "reply_message_sync", fake_reply)
+
+    with _env(TELEGRAM_ALLOWED_USER_IDS="111222333"):
+        await mb._handle_message(_msg("/help", from_id=111222333, message_thread_id=72))
+
+    assert len(reply_calls) == 1
+    args, kwargs = reply_calls[0]
+    assert "COMMAND DESK" in args[1]
+    assert kwargs["message_thread_id"] == 72
 
 
 # ---------------------------------------------------------------------------

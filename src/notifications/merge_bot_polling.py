@@ -1,5 +1,6 @@
 import logging
 import threading
+from functools import partial
 
 import anyio
 from anyio.from_thread import BlockingPortal
@@ -66,10 +67,22 @@ async def _poll_updates(stop: threading.Event, commands: BlockingPortal) -> None
                             telegram.answer_callback_query, cq["id"], "Busy — please retry this button shortly",
                         )
                     elif message.get("chat") and message.get("message_id") is not None:
-                        await anyio.to_thread.run_sync(
-                            telegram.reply_message_sync, message["chat"]["id"],
-                            "Busy — please retry this command shortly", message["message_id"],
-                        )
+                        thread_id = message.get("message_thread_id")
+                        if thread_id is None:
+                            await anyio.to_thread.run_sync(
+                                telegram.reply_message_sync, message["chat"]["id"],
+                                "Busy — please retry this command shortly", message["message_id"],
+                            )
+                        else:
+                            await anyio.to_thread.run_sync(
+                                partial(
+                                    telegram.reply_message_sync,
+                                    message["chat"]["id"],
+                                    "Busy — please retry this command shortly",
+                                    message["message_id"],
+                                    message_thread_id=thread_id,
+                                )
+                            )
                 except Exception:
                     logger.exception("merge-bot: busy feedback failed")
 

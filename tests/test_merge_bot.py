@@ -149,7 +149,7 @@ async def test_handle_callback_yes_dispatches_merge(monkeypatch):
     assert dismiss_calls == [], "dismiss must NOT be called for 'y'"
     assert token in mb._resolved, "token must be marked resolved on success"
     assert any("erg" in t for t in answer_calls), "spinner ack must mention merging"
-    assert edit_texts and "Merged" in edit_texts[0]
+    assert edit_texts and "MERGED" in edit_texts[0]
 
 
 # ---------------------------------------------------------------------------
@@ -188,7 +188,7 @@ async def test_handle_callback_no_dispatches_dismiss(monkeypatch):
     assert dismiss_calls == [(ID_A, ID_B)], "dismiss must be called once with correct IDs"
     assert merge_calls == [], "merge must NOT be called for 'n'"
     assert token in mb._resolved
-    assert edit_texts and "not same" in edit_texts[0].lower()
+    assert edit_texts and "kept separate" in edit_texts[0].lower()
 
 
 # ---------------------------------------------------------------------------

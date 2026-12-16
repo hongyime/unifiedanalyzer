@@ -6,6 +6,7 @@ QA-lane tests for pure helper functions in:
 from __future__ import annotations
 
 import pytest
+import json
 
 
 # ---------------------------------------------------------------------------
@@ -13,6 +14,7 @@ import pytest
 # ---------------------------------------------------------------------------
 
 from src.notifications.telegram import _parse_retry_after, _preview
+import src.notifications.telegram as tg
 
 
 class TestPreview:
@@ -76,6 +78,52 @@ class TestParseRetryAfter:
         assert result is None or result >= 1
 
 
+class TestTopicRouting:
+    def test_message_type_uses_its_configured_topic(self, monkeypatch):
+        monkeypatch.setenv("TELEGRAM_TOPIC_REVIEW_ID", "44")
+        monkeypatch.setenv("TELEGRAM_THREAD_ID", "11")
+        tg._get_config()
+        assert tg._thread_id_for("merge_candidate") == (44, None)
+
+    def test_legacy_thread_is_the_fallback(self, monkeypatch):
+        monkeypatch.delenv("TELEGRAM_TOPIC_OPERATIONS_ID", raising=False)
+        monkeypatch.setenv("TELEGRAM_THREAD_ID", "11")
+        tg._get_config()
+        assert tg._thread_id_for("status") == (11, None)
+
+    def test_invalid_typed_topic_does_not_fall_back_to_legacy(self, monkeypatch):
+        monkeypatch.setenv("TELEGRAM_TOPIC_ALERTS_ID", "not-a-topic")
+        monkeypatch.setenv("TELEGRAM_THREAD_ID", "11")
+        tg._get_config()
+        thread_id, error = tg._thread_id_for("new_alerts")
+        assert thread_id is None
+        assert error and "TELEGRAM_TOPIC_ALERTS_ID" in error
+
+    def test_send_payload_uses_resolved_topic(self, monkeypatch):
+        payloads = []
+
+        class Response:
+            status = 200
+
+            def read(self):
+                return b'{"result": {"message_id": 7}}'
+
+        def fake_urlopen(request, timeout):
+            payloads.append(json.loads(request.data.decode("utf-8")))
+            return Response()
+
+        monkeypatch.setattr(tg.urllib.request, "urlopen", fake_urlopen)
+        monkeypatch.setattr(tg, "_BOT_TOKEN", "token")
+        assert tg._send_sync("hello", thread_id=77) == (True, 7, None)
+        assert payloads == [{
+            "chat_id": tg._CHAT_ID,
+            "text": "hello",
+            "parse_mode": "HTML",
+            "disable_web_page_preview": True,
+            "message_thread_id": 77,
+        }]
+
+
 # ---------------------------------------------------------------------------
 # alerts._num, _esc
 # ---------------------------------------------------------------------------
@@ -118,3 +166,28 @@ class TestAlertsEsc:
 
     def test_integer_coerced(self):
         assert _esc(42) == "42"
+
+
+@pytest.mark.asyncio
+async def test_identity_digest_uses_compact_template_and_origin_topic(monkeypatch):
+    from src.notifications.alerts import notify_identity_digest
+
+    sent = {}
+
+    async def fake_send(text, **kwargs):
+        sent["text"] = text
+        sent.update(kwargs)
+        return True
+
+    monkeypatch.setattr("src.notifications.alerts.telegram.send", fake_send)
+    monkeypatch.setattr("src.notifications.alerts.telegram.get_dashboard_url", lambda: "http://dashboard")
+    ok = await notify_identity_digest(
+        {"new_entities": 2, "new_signals": 3, "new_discovered": 4, "merge_backlog": 5},
+        thread_id=19,
+    )
+
+    assert ok is True
+    assert sent["message_type"] == "identity_digest"
+    assert sent["thread_id"] == 19
+    assert "IDENTITY DIGEST · LAST 24 H" in sent["text"]
+    assert "Review queue: 5 candidates" in sent["text"]

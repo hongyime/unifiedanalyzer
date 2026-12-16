@@ -40,15 +40,15 @@ class TestFormatStreamAlertNotification:
 
     def test_empty_rows_still_returns_string(self):
         result = self._f([])
-        assert "0 grouped alert" in result
+        assert "0 GROUPED" in result
 
-    def test_truncates_to_12(self):
+    def test_truncates_to_four(self):
         rows = [self._make_row(source=f"src{i}") for i in range(20)]
         result = self._f(rows)
-        assert "...and 8 more" in result
+        assert "…and 16 more" in result
 
-    def test_exactly_12_no_truncation(self):
-        rows = [self._make_row(source=f"src{i}") for i in range(12)]
+    def test_exactly_four_has_no_truncation(self):
+        rows = [self._make_row(source=f"src{i}") for i in range(4)]
         result = self._f(rows)
         assert "...and" not in result
 

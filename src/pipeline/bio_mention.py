@@ -226,15 +226,15 @@ async def _notify_new_bio_mentions(
             name_map[nr["id"]] = nr["canonical_name"] or nr["id"][:8]
 
         url = telegram.get_dashboard_url()
-        lines = [f"\U0001f517 <b>{new_count} new bio mention match(es)</b>"]
-        for row in new_rows[:8]:
+        lines = [f"<b>↔ BIO MENTIONS · {new_count} NEW</b>"]
+        for row in new_rows[:4]:
             src_name = name_map.get(row[0], row[0][:8])
             tgt_eid = pid_to_entity.get((row[6], row[7]))
             tgt_name = name_map.get(tgt_eid, row[8]) if tgt_eid else row[8]
             lines.append(f"• <b>{src_name}</b> → @{row[8]} ({row[2]}→{row[6]}) → <b>{tgt_name}</b>")
-        if len(new_rows) > 8:
-            lines.append(f"  ...and {len(new_rows) - 8} more")
-        lines.append(f"\n{url}/entities")
-        await telegram.send("\n".join(lines))
+        if len(new_rows) > 4:
+            lines.append(f"…and {len(new_rows) - 4} more")
+        lines.append(f"Open people: {url}/entities")
+        await telegram.send("\n".join(lines), message_type="bio_mentions")
     except Exception:
         logger.exception("Bio mention Telegram notification failed (non-fatal)")

@@ -157,15 +157,13 @@ async def check_calibration_readiness() -> dict:
     try:
         from src.notifications.telegram import send
         msg = (
-            f"<b>Calibration cutover ready</b>\n"
-            f"Labels: <b>{n_labels}</b> ({n_pos}\u2713 / {n_neg}\u2717)\n"
-            f"LR AUC: <b>{lr_auc:.4f}</b>\n"
-            f"Noisy-OR AUC: <b>{no_auc:.4f}</b>\n"
-            f"Delta: <b>+{delta:.4f}</b> (\u2265 {min_delta} threshold)\n\n"
-            f"<i>Flip <code>IDENTITY_MODEL_ENABLED=1</code> in .env and recreate "
-            f"scheduler to activate the trained model.</i>"
+            f"<b>! CALIBRATION · READY</b>\n"
+            f"Labels: <b>{n_labels}</b> ({n_pos} positive · {n_neg} negative)\n"
+            f"Quality: LR {lr_auc:.4f} · noisy-OR {no_auc:.4f}\n"
+            f"Delta: +{delta:.4f} (threshold: {min_delta})\n"
+            f"Next: set <code>IDENTITY_MODEL_ENABLED=1</code> and recreate scheduler."
         )
-        await send(msg)
+        await send(msg, message_type="calibration_ready")
     except Exception:
         logger.debug("calibration_watchdog: telegram send failed (non-fatal)",
                      exc_info=True)

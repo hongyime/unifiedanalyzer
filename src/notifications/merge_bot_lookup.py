@@ -107,25 +107,28 @@ async def whois_lookup(query: str) -> str:
     name = html.escape(row["canonical_name"] or "Unknown")
     tier = row["tier"] or "?"
     conf = f"{float(row['confidence_score']):.0%}" if row["confidence_score"] is not None else "?"
-    handle_parts = [f"{html.escape(lnk['source'])}:{html.escape(lnk['handle'])}" for lnk in links[:8] if lnk["handle"]]
+    handle_parts = [f"{html.escape(lnk['source'])}:{html.escape(lnk['handle'])}" for lnk in links[:5] if lnk["handle"]]
     sig_parts = [
         f"{s['signal_type'].replace('_', ' ')} ({float(s['confidence']):.0%})"
         if s["confidence"] is not None else s["signal_type"].replace("_", " ")
         for s in sigs
     ]
-    lines = [f"\U0001f464 <b>{name}</b> [{tier}] conf {conf}"]
+    lines = [f"<b>⌕ PERSON · {name}</b>", f"Tier: {html.escape(str(tier))} · Confidence: {conf}"]
     if handle_parts:
         _sep = " \u00b7 "
         lines.append(f"Handles: {_sep.join(handle_parts)}")
     if sig_parts:
         lines.append(f"Signals: {'; '.join(sig_parts)}")
+    enrichment = []
     if gaia_line:
-        lines.append(f"Google: {gaia_line}")
+        enrichment.append(f"Google: {gaia_line}")
     if disc_count:
-        lines.append(f"Discovered accounts: {disc_count}")
+        enrichment.append(f"Recon: {disc_count} discovered")
     if phone_info:
-        lines.append(f"Phone: {phone_info}")
+        enrichment.append(f"Phone: {html.escape(phone_info)}")
     if wa_device_count:
-        lines.append(f"WA devices: {wa_device_count}")
-    lines.append(f"{base_url}/entities/{eid}")
+        enrichment.append(f"WA devices: {wa_device_count}")
+    if enrichment:
+        lines.append(f"Intel: {' · '.join(enrichment)}")
+    lines.append(f"Open person: {base_url}/entities/{eid}")
     return "\n".join(lines)
