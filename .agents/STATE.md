@@ -41,22 +41,31 @@ SPEC batches 1-6, triage T00-T13) archived verbatim in
    12,153/191,948 obs. Minting has NOT landed yet (blocked by item 1 — no
    completed Phase-5 persist since widening), so re-measure again after the
    first full resolve completes post-fix.
-4. **CI verdict pending this PR.** `ci.yml` (100% coverage + test-db) runs
-   only on pull_request — direct-to-main batches never triggered it. Last CI
-   runs (2026-09-27 PRs) failed at the Run-tests step; logs expired. This
-   batch goes through a PR so CI finally reports.
+4. **CI verdict (PR #9, merged `2dc4057`):** Python Tests **5716 passed,
+   1 skipped, 0 failed** incl. test-db integration — only red is the
+   pre-existing 100% coverage gate at **52.45%** (11,327/23,820 missed,
+   unchanged by this diff; same failure as 2026-09-27 runs). Main has no
+   branch protection. Gate policy (fund DB seeding toward 100% vs lower
+   fail-under) is Bryan's call. All other checks pass (CodeQL/Semgrep/
+   Bandit/CodeScene). Fresh-context review of the diff: Ship.
 5. **Dec-15 22:18 wedge identified:** last ok phase `whatsapp_group_graph`
    22:57:27Z, heartbeat silent from 22:58:50Z, stale-cleaned 00:30Z (90-min
    env threshold) — wedge phase = `telegram_group_graph` (next), sync block
-   with no heartbeat. Current run passed whatsapp ok (574s, 04:10Z) with
-   heartbeat fresh into telegram_group_graph at last check — watch its row.
+   with no heartbeat. Current run (2026-12-16): whatsapp ok (574s, 04:10Z),
+   telegram_group_graph **skipped at the 600s cap** (600.9s, 04:20Z) — no
+   wedge recurrence, heartbeat stayed fresh and the run progressed past it,
+   but telegram does not finish within cap (whatsapp 574s is near it).
+   Follow-up candidate: registry timeout for telegram_group_graph (true
+   needed duration unknown).
 6. **Housekeeping:** STATE.md pruned (this file) + archived; `last_sync.txt`
    is an auto-updated timestamp left unstaged (pre-existing).
 
 ## Next
-1. Deploy this batch (restart scheduler+analyzer only when no run active, or
-   supersede like prior batches); confirm resolve_entities **ok** on next
-   full run, then re-measure recon orphan rate (item 3).
+1. Deploy this batch: PR #9 merged to main (`2dc4057`, 2026-12-16 04:22Z),
+   source bind-mounted but scheduler process pre-dates it. Restart
+   scheduler+analyzer at the next idle window (supersede if needed, prior
+   pattern); confirm resolve_entities **ok** + media_pdf_text clean on the
+   next full run, then re-measure recon orphan rate (item 3).
 2. Watch `telegram_group_graph` row on current/next runs (item 5) and
    media_pdf_text clean on next run (item 2).
 3. Bryan: spot-check 58 medium-confidence LLM adjudication labels (SPEC-02).
