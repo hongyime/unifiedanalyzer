@@ -647,7 +647,9 @@ def _extract_pdf_text(path) -> str:
         text = "\n".join(parts)[:_MAX_PDF_TEXT_LEN]
     except Exception:
         logger.debug("PDF text extraction failed for %s", path, exc_info=True)
-    return text
+    # pypdf can emit lone surrogates, which Postgres rejects at encode time
+    # (DataError); replace unencodable chars so one bad PDF can't poison the batch.
+    return text.encode("utf-8", "replace").decode("utf-8")
 
 
 _OFFICE_CONTENT_TYPES = [(None, "docx"), (None, "xlsx"), (None, "pptx")]

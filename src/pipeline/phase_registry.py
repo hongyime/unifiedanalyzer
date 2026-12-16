@@ -95,7 +95,10 @@ PHASE_RESOURCE_CLASSES: dict[str, str] = {
 
 # Per-phase timeout defaults above the global cap (moved from
 # incremental_runner._PHASE_TIMEOUT_DEFAULTS; env PHASE_TIMEOUT_<NAME> wins).
-PHASE_TIMEOUT_DEFAULTS: dict[str, int] = {"timeline": 3600, "media_pdf_images": 600}
+# resolve_entities: full-mode sync fuzzy stretches (Phases 3-4.5) run past the
+# 600s global cap before Phase 5 persist; the cancellation only landed at the
+# next await, so every full run recorded skipped/TimeoutError.
+PHASE_TIMEOUT_DEFAULTS: dict[str, int] = {"timeline": 3600, "media_pdf_images": 600, "resolve_entities": 3600}
 
 
 @dataclass(frozen=True)

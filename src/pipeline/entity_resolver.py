@@ -1,3 +1,4 @@
+import asyncio
 import re
 import json
 import uuid as uuid_module
@@ -240,6 +241,8 @@ async def resolve_entities() -> dict:
 
     # Phase 3: Enrich with additional signals
     for candidate in entities:
+        # Sync fuzzy stretch: yield so heartbeat/timeout tasks can run.
+        await asyncio.sleep(0)
         # WhatsApp phone signals
         for p in candidate.profiles:
             if p.phone:
@@ -329,7 +332,8 @@ async def resolve_entities() -> dict:
                         ))
 
     singles = [e for e in entities if len(e.profiles) == 1]
-    _merge_singleton_candidates_by_name(singles)
+    # O(n^2) pure-Python fuzzy merge: run off-loop so heartbeat can fire.
+    await asyncio.to_thread(_merge_singleton_candidates_by_name, singles)
     entities = [e for e in entities if e.profiles]
 
     # Phase 4.5: Link username-less profiles (WhatsApp) to entities.
@@ -356,6 +360,8 @@ async def resolve_entities() -> dict:
 
     matched_count = 0
     for wp in unassigned_wp:
+        # Sync fuzzy stretch (155k profiles): yield so heartbeat can fire.
+        await asyncio.sleep(0)
         # P1-1: name is the ONLY linking signal here (WhatsApp profiles have no
         # username), so demote it — only attach on a distinctive full name and a
         # stricter fuzzy threshold. A lone/short/common name falls through to a
