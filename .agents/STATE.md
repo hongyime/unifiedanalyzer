@@ -83,7 +83,10 @@ SPEC batches 1-6, triage T00-T13) archived verbatim in
   change. Deployed 2026-12-17: the four forum topics (Operations, Alerts,
   Review queue, Digests) were created by the bot in the Prawn Hub group and
   their IDs set in the host `.env`; scheduler recreated 02:33Z with them and
-  verified healthy with per-type resolution. Verified: 93 Telegram/merge tests
+  verified healthy with per-type resolution. `docker/docker-compose.yml` now
+  also carries the same non-secret IDs as `${...:-default}` values (`.env`
+  still wins), so a fresh checkout keeps routing even without the host file.
+  Verified: 93 Telegram/merge tests
   + 22 merge-bot tests pass; locally `rapidfuzz` is absent, which blocks
   `test_transient_error_suppression.py` and scheduler-import test modules
   (pre-existing env issue, unrelated).

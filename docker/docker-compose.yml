@@ -183,6 +183,12 @@ services:
       # Telegram merge-review bot (2-button inline keyboard). Set to 1 to enable
       # the callback poller asyncio Task inside the scheduler loop.
       TELEGRAM_MERGE_BOT_ENABLED: "${TELEGRAM_MERGE_BOT_ENABLED:-1}"
+      # Non-secret forum-topic IDs created 2026-12-17 in the Prawn Hub group.
+      # Defaults keep routing working if .env is lost; .env still wins when set.
+      TELEGRAM_TOPIC_OPERATIONS_ID: "${TELEGRAM_TOPIC_OPERATIONS_ID:-404119}"
+      TELEGRAM_TOPIC_ALERTS_ID: "${TELEGRAM_TOPIC_ALERTS_ID:-404120}"
+      TELEGRAM_TOPIC_REVIEW_ID: "${TELEGRAM_TOPIC_REVIEW_ID:-404121}"
+      TELEGRAM_TOPIC_DIGESTS_ID: "${TELEGRAM_TOPIC_DIGESTS_ID:-404122}"
       ANALYZER_INTERNAL_API_URL: "http://analyzer:8002"
     volumes:
       # Live-mount src (no image rebuild — shared Docker vhdx must not grow).
@@ -302,6 +308,12 @@ services:
       DB_MAX_POOL_SIZE: "${STREAM_ALERT_DB_POOL_SIZE:-3}"
       # Stagger cold-start behind analyzer (footprint pass, 2026-09-28).
       STARTUP_DELAY_SECONDS: "${STREAM_ALERT_STARTUP_DELAY_SECONDS:-15}"
+      # Non-secret forum-topic IDs created 2026-12-17 in the Prawn Hub group.
+      # Defaults keep routing working if .env is lost; .env still wins when set.
+      TELEGRAM_TOPIC_OPERATIONS_ID: "${TELEGRAM_TOPIC_OPERATIONS_ID:-404119}"
+      TELEGRAM_TOPIC_ALERTS_ID: "${TELEGRAM_TOPIC_ALERTS_ID:-404120}"
+      TELEGRAM_TOPIC_REVIEW_ID: "${TELEGRAM_TOPIC_REVIEW_ID:-404121}"
+      TELEGRAM_TOPIC_DIGESTS_ID: "${TELEGRAM_TOPIC_DIGESTS_ID:-404122}"
     volumes:
       - "../src:/app/src"
     networks:
