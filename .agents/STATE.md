@@ -95,8 +95,13 @@ SPEC batches 1-6, triage T00-T13) archived verbatim in
   and emoji/contact decorations stripped before name fuzzy matching (merges
   remain manual, no-auto-merge policy unchanged). All per-source forum topics
   renamed to proper case (IDs unchanged). The collector session in Herdr
-  (unifiedcollector space) was sent the shared message grammar and a request
-  to move the hourly status from Briefing/Digests to Operations.
+  (unifiedcollector space) applied the shared grammar and pushed it as
+  `7a1edd73`; its hourly status stays in Digests (muted periodic digest,
+  Operations is for interactive traffic - decision accepted), unthreaded
+  notices now default to Operations (404119), and the 15-min delta threads
+  to Digests explicitly. `DASHBOARD_URL` stays localhost because the
+  collector dashboard has auth disabled and must not bind a public
+  interface. Its compose hash guard was audited and re-frozen.
 
 ## Next
 1. Timeout bump + office/OCR sanitize committed and pushed to main
