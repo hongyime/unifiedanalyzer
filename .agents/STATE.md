@@ -90,6 +90,13 @@ SPEC batches 1-6, triage T00-T13) archived verbatim in
   + 22 merge-bot tests pass; locally `rapidfuzz` is absent, which blocks
   `test_transient_error_suppression.py` and scheduler-import test modules
   (pre-existing env issue, unrelated).
+- 2026-12-17 follow-up (`feat(telegram)`): no pinned messages anywhere (the
+  one old pin was removed), merge-card evidence rendered as readable labels,
+  and emoji/contact decorations stripped before name fuzzy matching (merges
+  remain manual, no-auto-merge policy unchanged). All per-source forum topics
+  renamed to proper case (IDs unchanged). The collector session in Herdr
+  (unifiedcollector space) was sent the shared message grammar and a request
+  to move the hourly status from Briefing/Digests to Operations.
 
 ## Next
 1. Timeout bump + office/OCR sanitize committed and pushed to main

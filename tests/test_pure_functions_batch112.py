@@ -137,3 +137,25 @@ class TestCollectorSummaryOkAdditional:
         assert self._ok(status) is False
     def test_dashboard_not_ok_fails(self):
         assert self._ok({"collector_dashboard": "degraded", "summary": {}}) is False
+
+
+# ---------------------------------------------------------------------------
+# pipeline.entity_loaders: _name_for_match
+# ---------------------------------------------------------------------------
+
+class TestNameForMatch:
+    def test_contact_emoji_stripped(self):
+        from src.pipeline.entity_loaders import _name_for_match
+        assert _name_for_match("Jason Teh 🍤") == "Jason Teh"
+
+    def test_cjk_name_kept(self):
+        from src.pipeline.entity_loaders import _name_for_match
+        assert _name_for_match("Joyce Ng 黄琬婷") == "Joyce Ng 黄琬婷"
+
+    def test_whitespace_collapsed(self):
+        from src.pipeline.entity_loaders import _name_for_match
+        assert _name_for_match("  Ada   Wong  ") == "Ada Wong"
+
+    def test_emoji_only_becomes_empty(self):
+        from src.pipeline.entity_loaders import _name_for_match
+        assert _name_for_match("🍤🔥") == ""

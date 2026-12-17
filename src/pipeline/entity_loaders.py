@@ -1,6 +1,7 @@
 """Entity-resolver loaders + normalization split from entity_resolver.py (T05)."""
 import re
 import logging
+import unicodedata
 from dataclasses import dataclass, field
 
 from src.db.connection import get_collector_pool
@@ -95,6 +96,16 @@ def normalize_username_strict(username: str | None) -> str | None:
     if not u or len(u) < MIN_NORMALIZED_LENGTH:
         return None
     return u
+
+
+def _name_for_match(name: str) -> str:
+    """Drop emoji/contact decorations so 'Jason Teh 🍤' matches 'Jason Teh'."""
+    cleaned = "".join(
+        ch for ch in name
+        if ch not in "\ufe0e\ufe0f"
+        and unicodedata.category(ch) not in {"So", "Sk", "Cs", "Cf"}
+    )
+    return " ".join(cleaned.split())
 
 
 def name_is_distinctive(name: str | None) -> bool:

@@ -88,10 +88,9 @@ async def test_concurrent_repeat_press_applies_once(monkeypatch: pytest.MonkeyPa
 @pytest.mark.asyncio
 @pytest.mark.parametrize("decision,action", [("y", "_apply_merge"), ("n", "_apply_dismiss")])
 async def test_failed_decision_keeps_retry_card(monkeypatch: pytest.MonkeyPatch, decision: str, action: str) -> None:
-    # Given a backend failure and an existing pinned review card.
+    # Given a backend failure and an existing review card.
     token = bot._make_token(ID_A, ID_B)
     edited: list[str] = []
-    unpinned: list[int] = []
     replies: list[str] = []
 
     async def fail(a: str, b: str) -> dict[str, bool | str]:
@@ -99,12 +98,11 @@ async def test_failed_decision_keeps_retry_card(monkeypatch: pytest.MonkeyPatch,
 
     monkeypatch.setattr(bot, action, fail)
     monkeypatch.setattr(bot.telegram, "edit_message_text", lambda chat, msg, text: edited.append(text))
-    monkeypatch.setattr(bot.telegram, "unpin_chat_message", lambda chat, msg: unpinned.append(msg))
     monkeypatch.setattr(bot.telegram, "reply_message_sync", lambda chat, text, msg: replies.append(text))
     # When the operator presses a decision button.
     await bot._handle_callback(callback(f"mrg:{decision}:{token}"))
     # Then the card remains actionable and a separate failure response is sent.
-    assert not edited and not unpinned, "A failed decision removed the retry buttons or pinned card"
+    assert not edited, "A failed decision removed the retry buttons"
     assert len(replies) == 1
     assert token not in bot._resolved
 

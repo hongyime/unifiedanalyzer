@@ -39,6 +39,14 @@ def _ledger(title: str, lines: list[str], *, url: str | None = None, link_label:
     return "\n".join(rendered)
 
 
+def _signal_label(signal) -> str:
+    if not isinstance(signal, dict):
+        return str(signal)
+    name = str(signal.get("type") or "signal").replace("_", " ")
+    conf = signal.get("confidence")
+    return f"{name} {float(conf):.0%}" if conf is not None else name
+
+
 async def notify_startup():
     url = telegram.get_dashboard_url()
     await telegram.send(
@@ -175,7 +183,7 @@ async def notify_merge_candidate(entity_a_name: str, entity_b_name: str,
         score_str = f"{float(score):.0%}" if score is not None else f"{confidence:.0%}"
         cross = "cross-platform" if candidate.get("cross_platform") else "same platform"
         signals: list = candidate.get("signals") or [shared_signal]
-        sig_str = ", ".join(str(s) for s in signals[:6]) or shared_signal
+        sig_str = " · ".join(_signal_label(s) for s in signals[:6]) or shared_signal
         handles_a: list = candidate.get("handles_a") or []
         handles_b: list = candidate.get("handles_b") or []
         ha_str = " · ".join(_esc(h) for h in handles_a[:5]) if handles_a else ""
@@ -211,7 +219,7 @@ async def notify_merge_candidate(entity_a_name: str, entity_b_name: str,
                 ]]
             }
 
-        return await telegram.send(text, reply_markup=reply_markup, message_type="merge_candidate", pin=True)
+        return await telegram.send(text, reply_markup=reply_markup, message_type="merge_candidate")
 
     # Fallback: legacy plain-text send (no candidate data, no buttons)
     return await telegram.send(

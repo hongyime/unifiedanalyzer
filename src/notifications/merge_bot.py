@@ -241,10 +241,6 @@ async def _handle_callback(cq: dict) -> None:
                     else "✓ <b>REVIEW · KEPT SEPARATE</b>\nDecision recorded.")
         if chat_id and message_id:
             await anyio.to_thread.run_sync(telegram.edit_message_text, chat_id, message_id, new_text)
-            try:
-                await anyio.to_thread.run_sync(telegram.unpin_chat_message, chat_id, message_id)
-            except Exception:
-                logger.debug("merge-bot: unpin failed (non-fatal)", exc_info=True)
     finally:
         _in_flight.discard(token)
 

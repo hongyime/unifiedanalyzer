@@ -26,6 +26,7 @@ from src.pipeline.entity_loaders import (  # noqa: F401
     EntityCandidate,
     PlatformProfile,
     SignalMatch,
+    _name_for_match,
     load_collection_targets,
     load_commit_emails,
     load_platform_profiles,
@@ -63,7 +64,7 @@ def _merge_singleton_candidates_by_name(singles) -> None:
             # name — never a generic "b"/"mike" (see name_is_distinctive).
             if not (name_is_distinctive(p1.name) and name_is_distinctive(p2.name)):
                 continue
-            score = fuzz.token_sort_ratio(p1.name, p2.name)
+            score = fuzz.token_sort_ratio(_name_for_match(p1.name), _name_for_match(p2.name))
             if score >= NAME_FUZZY_MIN_SCORE:
                 # Name alone is insufficient — check for a second signal type
                 has_other = False
@@ -298,7 +299,7 @@ async def resolve_entities() -> dict:
                 best_pair = None
                 for n1 in names1:
                     for n2 in names2:
-                        score = fuzz.token_sort_ratio(n1, n2)
+                        score = fuzz.token_sort_ratio(_name_for_match(n1), _name_for_match(n2))
                         if score > best_score:
                             best_score = score
                             best_pair = (n1, n2)
@@ -378,7 +379,7 @@ async def resolve_entities() -> dict:
                 cand_idxs.update(block_index.get(key, ()))
             for idx in cand_idxs:
                 ename, candidate, eprofile = entity_names[idx]
-                score = fuzz.token_sort_ratio(wp.name, ename)
+                score = fuzz.token_sort_ratio(_name_for_match(wp.name), _name_for_match(ename))
                 if score >= NAME_FUZZY_MIN_SCORE_NAME_ONLY and score > best_score:
                     best_score = score
                     best_match = candidate
