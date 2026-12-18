@@ -110,6 +110,14 @@ def test_callback_data_token_is_deterministic():
     assert t1 == t2
 
 
+def test_uuid_token_survives_store_wipe():
+    """A scheduler restart clears _pair_store but the card must keep working."""
+    mb = _fresh()
+    token = mb._make_token(ID_A, ID_B)
+    mb._pair_store.clear()
+    assert mb._lookup_pair(token) == tuple(sorted([ID_A, ID_B]))
+
+
 # ---------------------------------------------------------------------------
 # _handle_callback "y" → merge
 # ---------------------------------------------------------------------------

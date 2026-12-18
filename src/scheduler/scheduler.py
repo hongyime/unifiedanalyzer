@@ -34,6 +34,7 @@ from src.notifications.alerts import (
 )
 from src.notifications.intelligence import build_intelligence_status
 from src.merge_candidates import merge_candidate_notify_min_confidence
+from src.pipeline.entity_merge import auto_merge_eligible, merge_entity_ids
 from src.util.audit_log import retry_pending_decision_jsonl
 
 logger = logging.getLogger(__name__)
@@ -737,6 +738,26 @@ async def _check_merge_candidates():
             meta = {}
         signals = meta.get("contributing_signals", []) or ["same_person_probability"]
         score = meta.get("score")
+
+        if os.getenv("ANALYZER_AUTO_MERGE_VERIFIED", "1") != "0" and auto_merge_eligible(
+            r["name_a"], r["name_b"], signals, score, bool(r["cross_platform"]),
+        ):
+            try:
+                async with pool.acquire() as mconn:
+                    res = await merge_entity_ids(
+                        mconn, [id_a, id_b], actor="scheduler",
+                        reason="auto: verified identifier with compatible names",
+                        label_reason="auto_verified_merge",
+                    )
+            except Exception:
+                logger.exception("merge-bot: auto-merge failed for %s/%s", id_a, id_b)
+            else:
+                logger.info(
+                    "merge-bot: auto-merged verified pair %s/%s -> %s",
+                    id_a, id_b, res.get("target_entity_id"),
+                )
+                _notified_pairs.add(pair_key)
+                continue
 
         candidate = {
             "entity_a": id_a,

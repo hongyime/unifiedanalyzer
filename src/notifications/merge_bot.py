@@ -6,10 +6,10 @@ Reused endpoints:
 
 callback_data budget:
   Two full UUIDs = 79 bytes → exceeds Telegram's 64-byte limit.
-  Fix: deterministic 8-hex-char token keyed by sorted(idA,idB) SHA-256.
-  "mrg:y:TOKEN" / "mrg:n:TOKEN" = 14 bytes ✓.
-  _pair_store is in-memory (noted); survives while the scheduler runs.
-  Stale buttons after a restart show "Stale card" and are no-ops.
+  Fix: the sorted pair packed as 32 raw UUID bytes, base64url-encoded = 43
+  chars; "mrg:y:TOKEN" / "mrg:n:TOKEN" = 49 bytes ✓. The token is stateless,
+  so cards keep working across scheduler restarts. Non-UUID ids fall back to
+  an 8-hex-char hash in the in-memory _pair_store.
 
 The scheduler owns a dedicated callback thread so synchronous analysis cannot
 block button acknowledgements. Database-backed commands stay on its original loop.
@@ -18,6 +18,7 @@ block button acknowledgements. Database-backed commands stay on its original loo
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import html
 import json
@@ -25,6 +26,7 @@ import logging
 import os
 import urllib.error
 import urllib.request
+import uuid
 from functools import partial
 
 import anyio
@@ -56,10 +58,10 @@ async def _reply_in_origin_topic(
     )
 
 # ---------------------------------------------------------------------------
-# Token store — in-memory (does not survive scheduler restart; noted in docs)
+# Token store — UUID tokens are stateless; only non-UUID ids need the store
 # ---------------------------------------------------------------------------
 
-# token (8 hex chars) → (entity_a_id, entity_b_id)
+# legacy token (8 hex chars) → (entity_a_id, entity_b_id)
 _pair_store: dict[str, tuple[str, str]] = {}
 
 # Tokens whose pair has already been acted on (double-tap guard)
@@ -71,19 +73,31 @@ _offset: int = 0
 
 
 def _make_token(id_a: str, id_b: str) -> str:
-    """Return an 8-char deterministic hex token for a sorted entity pair.
+    """Return a deterministic token for a sorted entity pair.
 
-    Deterministic so the same pair always gets the same key; in-memory store
-    maps the token back to the actual UUIDs.
+    UUID pairs are packed into 32 raw bytes and base64url-encoded (43 chars),
+    so the token decodes back without any in-memory state and survives a
+    scheduler restart. Non-UUID ids keep the legacy 8-hex hash + store.
     """
-    key = ":".join(sorted([id_a, id_b]))
-    token = hashlib.sha256(key.encode()).hexdigest()[:8]
-    _pair_store[token] = (id_a, id_b)
-    return token
+    try:
+        first, second = sorted([uuid.UUID(id_a), uuid.UUID(id_b)])
+        return base64.urlsafe_b64encode(first.bytes + second.bytes).decode().rstrip("=")
+    except ValueError:
+        key = ":".join(sorted([id_a, id_b]))
+        token = hashlib.sha256(key.encode()).hexdigest()[:8]
+        _pair_store[token] = (id_a, id_b)
+        return token
 
 
 def _lookup_pair(token: str) -> tuple[str, str] | None:
     """Retrieve (entity_a_id, entity_b_id) for a token, or None if stale."""
+    if len(token) == 43:
+        try:
+            raw = base64.urlsafe_b64decode(token + "=")
+            if len(raw) == 32:
+                return str(uuid.UUID(bytes=raw[:16])), str(uuid.UUID(bytes=raw[16:]))
+        except (ValueError, TypeError):
+            pass
     return _pair_store.get(token)
 
 

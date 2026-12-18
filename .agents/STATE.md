@@ -103,6 +103,19 @@ SPEC batches 1-6, triage T00-T13) archived verbatim in
   collector dashboard has auth disabled and must not bind a public
   interface. Its compose hash guard was audited and re-frozen.
 
+## Review queue hardening (2026-12-18)
+
+- Merge-card callback tokens are stateless (32 UUID bytes, base64url, 43
+  chars) so buttons keep working across scheduler restarts; the in-memory
+  store remains only for legacy/non-UUID tokens.
+- Scheduler auto-merges cross-platform pairs that carry a VERIFIED identifier
+  signal (WhatsApp phone, email, commit email, photo...), score >= 95 and
+  non-contradicting names. Merges go through the same service the dashboard
+  button uses (`src/pipeline/entity_merge.py`): links/signals moved, merge log,
+  hash-chained audit and a calibration label. Toggle with
+  `ANALYZER_AUTO_MERGE_VERIFIED=0`; family-shared phones stay separate because
+  disjoint names block the merge.
+
 ## Next
 1. Timeout bump + office/OCR sanitize committed and pushed to main
    2026-12-16 (Bryan direction); confirm CI (coverage gate pre-existing red).

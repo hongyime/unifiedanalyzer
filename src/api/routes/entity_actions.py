@@ -1,4 +1,3 @@
-from itertools import combinations
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
@@ -7,52 +6,10 @@ from src.db.connection import get_analyzer_pool
 from src.pipeline.identity_calibration import record_label
 from src.pipeline.location_evidence import apply_location_decision
 from src.api.routes.uuid_validation import require_uuid, require_uuid_list
+from src.pipeline.entity_merge import _entity_snapshots, merge_entity_ids
 from src.util.audit_log import append_audit
 
 router = APIRouter(tags=["entity-actions"])
-
-
-async def _entity_snapshots(conn, entity_ids: list[str]) -> list[dict]:
-    rows = await conn.fetch("""
-        SELECT e.id::text AS entity_id,
-               e.canonical_name,
-               e.tier,
-               e.confidence_score,
-               e.watch_status,
-               l.id::text AS link_id,
-               l.source,
-               l.platform_id,
-               l.platform_username,
-               l.platform_name,
-               l.link_method,
-               l.confidence AS link_confidence
-        FROM entities e
-        LEFT JOIN entity_platform_links l ON l.entity_id = e.id
-        WHERE e.id = ANY($1::uuid[])
-        ORDER BY e.id, l.source, l.platform_username NULLS LAST, l.platform_id
-    """, entity_ids)
-    by_id: dict[str, dict] = {}
-    for row in rows:
-        eid = row["entity_id"]
-        snap = by_id.setdefault(eid, {
-            "entity_id": eid,
-            "canonical_name": row["canonical_name"],
-            "tier": row["tier"],
-            "confidence_score": float(row["confidence_score"] or 0),
-            "watch_status": row["watch_status"],
-            "platform_links": [],
-        })
-        if row["link_id"]:
-            snap["platform_links"].append({
-                "link_id": row["link_id"],
-                "source": row["source"],
-                "platform_id": row["platform_id"],
-                "platform_username": row["platform_username"],
-                "platform_name": row["platform_name"],
-                "link_method": row["link_method"],
-                "confidence": float(row["link_confidence"] or 0),
-            })
-    return list(by_id.values())
 
 
 class MergeRequest(BaseModel):
@@ -308,81 +265,12 @@ async def merge_entities(req: MergeRequest):
 
     pool = get_analyzer_pool()
     async with pool.acquire() as conn:
-        entities = await conn.fetch("""
-            SELECT id, canonical_name, confidence_score
-            FROM entities WHERE id = ANY($1::uuid[])
-        """, source_entity_ids)
-
-        if len(entities) != len(source_entity_ids):
+        try:
+            return await merge_entity_ids(
+                conn, source_entity_ids, actor="dashboard", reason=req.reason,
+            )
+        except LookupError:
             raise HTTPException(404, "One or more entities not found")
-
-        primary = max(entities, key=lambda e: e["confidence_score"])
-        target_id = primary["id"]
-        others = [e["id"] for e in entities if e["id"] != target_id]
-        snapshots_before = await _entity_snapshots(conn, source_entity_ids)
-
-        # Capture "same person" labels (1) for every merged pair BEFORE the
-        # mutations below move/delete their identity_signals — this is the
-        # ground truth that trains the calibrated scorer (no CSV). Snapshots
-        # each pair's current feature vector.
-        for a, b in combinations(source_entity_ids, 2):
-            try:
-                await record_label(conn, a, b, 1, "dashboard_merge")
-            except Exception:
-                pass  # labelling must never block a merge
-
-        for oid in others:
-            await conn.execute("""
-                UPDATE entity_platform_links SET entity_id = $1, updated_at = NOW()
-                WHERE entity_id = $2
-            """, target_id, oid)
-
-            await conn.execute("""
-                UPDATE timeline_events SET entity_id = $1
-                WHERE entity_id = $2
-            """, target_id, oid)
-
-            await conn.execute("""
-                UPDATE alerts SET entity_id = $1
-                WHERE entity_id = $2
-            """, target_id, oid)
-
-            await conn.execute("""
-                UPDATE identity_signals SET entity_id = $1
-                WHERE entity_id = $2
-            """, target_id, oid)
-
-            await conn.execute("DELETE FROM entities WHERE id = $1", oid)
-
-        link_count = await conn.fetchval(
-            "SELECT COUNT(*) FROM entity_platform_links WHERE entity_id = $1", target_id
-        )
-        await conn.execute("""
-            UPDATE entities SET signal_count = $1, updated_at = NOW()
-            WHERE id = $2
-        """, link_count, target_id)
-
-        await conn.execute("""
-            INSERT INTO entity_merge_log (action, source_entity_ids, target_entity_id, reason)
-            VALUES ('merge', $1::uuid[], $2, $3)
-        """, source_entity_ids, target_id, req.reason)
-
-        # Hash-chained DB audit + append-only JSONL decision event. Non-fatal.
-        await append_audit(
-            conn, action="merge_confirmed", actor="dashboard",
-            entity_ids=source_entity_ids,
-            payload={
-                "target_entity_id": str(target_id),
-                "source_entity_ids": [str(x) for x in source_entity_ids],
-                "merged_entity_ids": [str(x) for x in others],
-                "merged_count": len(others),
-                "reason": req.reason or "",
-                "confidence": 100,
-                "entity_snapshots_before": snapshots_before,
-            },
-        )
-
-    return {"ok": True, "target_entity_id": str(target_id), "merged": len(others)}
 
 
 @router.post("/entities/dismiss-match")
