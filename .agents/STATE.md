@@ -4,10 +4,11 @@ The shared vault migration and analyzer runtime plan is specified in
 and authorized the exFAT 32 KiB staged migration; preserve only the
 collector/analyzer vault trees and leave all services stopped after restoration.
 Commit/push of prior tracked dirt passed. Vault staging is running with
-consumers stopped. Offline runtime work now has an exact content-fingerprint
-calibration cache and a batched graph-metadata writer; focused tests pass and
-disposable-DB validation is next. Evidence supports targeted phase gains, not
-a 10x end-to-end claim.
+consumers stopped. Offline runtime work has an exact content-fingerprint
+calibration cache and a batched graph-metadata writer (`aa1dfa1`); 49 focused
+tests pass. The disposable DB applied schema successfully but its test image
+lacks pytest/coverage, so that full run failed and was removed. Evidence
+supports targeted phase gains, not a 10x end-to-end claim.
 
 # STATE — unifiedanalyzer (2026-12-16)
 
