@@ -21,11 +21,43 @@ order below), so logistic regression learns a proper weight per signal AND can
 account for correlation between them.
 """
 import csv
+import hashlib
 import json
 import logging
 import os
 
 logger = logging.getLogger(__name__)
+
+# Bump this whenever the validation algorithm or its feature interpretation
+# changes. Cached output is only valid for the exact LOO implementation.
+CALIBRATION_CACHE_REVISION = "loo-v1"
+
+
+def calibration_input_fingerprint(rows) -> str:
+    """Stable digest of every label value consumed by LOO validation.
+
+    Database order and JSON formatting are not model input, so neither may
+    cause a cache miss. Entity IDs, feature content, label, and source are.
+    """
+    canonical_rows = []
+    for row in rows:
+        features = _jsonload(row["features"])
+        canonical_rows.append({
+            "entity_a": str(row.get("entity_a", "")),
+            "entity_b": str(row.get("entity_b", "")),
+            "features": features,
+            "label": int(row["label"]),
+            "source": row.get("source"),
+        })
+    payload = json.dumps(
+        sorted(canonical_rows, key=lambda item: (
+            item["entity_a"], item["entity_b"], item["label"],
+            item["source"] or "", json.dumps(item["features"], sort_keys=True),
+        )),
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
 
 # Stable feature order for CSV/model compatibility. New signal types append here
 # (retrain after) so existing persisted feature snapshots keep their positions.
@@ -401,7 +433,7 @@ def _noisy_or_probs(X: list[list[float]]) -> list[float]:
     return out
 
 
-async def validate_calibration() -> dict:
+async def validate_calibration(rows=None) -> dict:
     """Compare LR (leave-one-out CV) vs noisy-OR AUC on identity_labels.
 
     Bootstrap CV is unreliable with <=20 rows (a resample can lose an entire
@@ -416,8 +448,12 @@ async def validate_calibration() -> dict:
         await init_pools(apply_schema_ddl=False)
     try:
         pool = get_analyzer_pool()
-        async with pool.acquire() as conn:
-            rows = await conn.fetch("SELECT features, label, source FROM identity_labels")
+        if rows is None:
+            async with pool.acquire() as conn:
+                rows = await conn.fetch(
+                    "SELECT entity_a::text, entity_b::text, features, label, source "
+                    "FROM identity_labels"
+                )
     finally:
         if owns_pool:
             await close_pools()

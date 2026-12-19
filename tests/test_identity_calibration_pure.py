@@ -17,8 +17,21 @@ from src.pipeline.identity_calibration import (
     _feature_value,
     _jsonload,
     _noisy_or_probs,
+    calibration_input_fingerprint,
     pair_feature_vector,
 )
+
+
+def test_calibration_fingerprint_is_order_and_json_key_stable():
+    first = [
+        {"entity_a": "a", "entity_b": "b", "features": {"phone_match": 0.8, "email_match": 1}, "label": 1, "source": "review"},
+        {"entity_a": "c", "entity_b": "d", "features": {"email_match": 0}, "label": 0, "source": None},
+    ]
+    second = [
+        {"entity_a": "c", "entity_b": "d", "features": {"email_match": 0}, "label": 0, "source": None},
+        {"entity_a": "a", "entity_b": "b", "features": {"email_match": 1, "phone_match": 0.8}, "label": 1, "source": "review"},
+    ]
+    assert calibration_input_fingerprint(first) == calibration_input_fingerprint(second)
 
 
 # ---------------------------------------------------------------------------

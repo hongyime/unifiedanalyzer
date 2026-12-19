@@ -801,6 +801,15 @@ CREATE TABLE IF NOT EXISTS identity_labels (
     PRIMARY KEY (entity_a, entity_b)
 );
 
+-- Exact, revisioned reuse of expensive leave-one-out calibration validation.
+CREATE TABLE IF NOT EXISTS calibration_validation_cache (
+    input_fingerprint   CHAR(64) NOT NULL,
+    calibration_revision TEXT NOT NULL,
+    result              JSONB NOT NULL,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (input_fingerprint, calibration_revision)
+);
+
 -- Legacy (drive scanning removed 2026-12): no writer remains. Table retained
 -- so older databases upgrade idempotently; drop in a future migration.
 CREATE TABLE IF NOT EXISTS drive_scan_state (

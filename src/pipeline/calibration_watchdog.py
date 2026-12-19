@@ -89,15 +89,55 @@ async def check_calibration_readiness() -> dict:
                     "recheck_stride": recheck_stride,
                 }
 
-    # Blocking CV: pull the validate result out of the calibrator. Local
-    # import so this module is safe to import at collection time even if
-    # sklearn isn't available.
-    try:
-        from src.pipeline.identity_calibration import validate_calibration
-        result = await validate_calibration()
-    except Exception as e:  # noqa: BLE001 - phase is non-fatal
-        logger.exception("calibration_watchdog: validate_calibration failed")
-        return {"error": "validate_failed", "reason": str(e)[:200]}
+        # Fetching a few thousand labels is cheap; refitting one model per
+        # label is not. Cache only an exact, canonical content fingerprint.
+        from src.pipeline.identity_calibration import (
+            CALIBRATION_CACHE_REVISION,
+            calibration_input_fingerprint,
+        )
+        label_rows = await conn.fetch(
+            "SELECT entity_a::text, entity_b::text, features, label, source "
+            "FROM identity_labels"
+        )
+        fingerprint = calibration_input_fingerprint(label_rows)
+        cached = await conn.fetchrow(
+            """
+            SELECT result FROM calibration_validation_cache
+            WHERE input_fingerprint = $1 AND calibration_revision = $2
+            """,
+            fingerprint,
+            CALIBRATION_CACHE_REVISION,
+        )
+
+    if cached:
+        result = dict(cached["result"])
+        result["cache_hit"] = True
+    else:
+        # Blocking CV: pull the validate result out of the calibrator. Local
+        # import so this module is safe to import at collection time even if
+        # sklearn isn't available.
+        try:
+            from src.pipeline.identity_calibration import validate_calibration
+            result = await validate_calibration(label_rows)
+        except Exception as e:  # phase is non-fatal
+            logger.exception("calibration_watchdog: validate_calibration failed")
+            return {"error": "validate_failed", "reason": str(e)[:200]}
+
+        if not result.get("error"):
+            async with pool.acquire() as conn:
+                await conn.execute(
+                    """
+                    INSERT INTO calibration_validation_cache
+                        (input_fingerprint, calibration_revision, result)
+                    VALUES ($1, $2, $3::jsonb)
+                    ON CONFLICT (input_fingerprint, calibration_revision)
+                    DO NOTHING
+                    """,
+                    fingerprint,
+                    CALIBRATION_CACHE_REVISION,
+                    json.dumps(result),
+                )
+        result["cache_hit"] = False
 
     if result.get("error"):
         return {"error": "validate_returned_error", **result}

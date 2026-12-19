@@ -19,6 +19,17 @@ def _decode_meta(raw) -> dict:
     return {}
 
 
+def _with_graph_analytics(metadata, analytics: dict, community_id: str | None) -> dict:
+    """Return existing profile metadata with only graph-owned keys replaced."""
+    result = _decode_meta(metadata).copy()
+    result["graph_analytics"] = analytics
+    if community_id is None:
+        result.pop("community_id", None)
+    else:
+        result["community_id"] = community_id
+    return result
+
+
 async def compute_graph_analytics() -> dict:
     pool = get_analyzer_pool()
 
@@ -163,47 +174,49 @@ async def compute_graph_analytics() -> dict:
         for node in members:
             community_id_for[node] = label
 
+    component_size_for = {
+        node: len(component)
+        for component in components
+        for node in component
+    }
+
+    analytics_by_node = {
+        node: {
+            "degree": degree.get(node, 0),
+            "strength": strength.get(node, 0),
+            "betweenness": round(betweenness.get(node, 0), 6),
+            "clustering": round(clustering.get(node, 0), 4),
+            "component_size": component_size_for.get(node, 0),
+        }
+        for node in nodes
+    }
+
     # Store per-entity analytics in behavioral_profiles.metadata
     async with pool.acquire() as conn:
-        for node in nodes:
-            analytics = {
-                "degree": degree.get(node, 0),
-                "strength": strength.get(node, 0),
-                "betweenness": round(betweenness.get(node, 0), 6),
-                "clustering": round(clustering.get(node, 0), 4),
-                "component_size": next(
-                    (len(c) for c in components if node in c), 0
-                ),
-            }
-
-            community_id = community_id_for.get(node)
-
-            existing = await conn.fetchrow(
-                "SELECT id, metadata FROM behavioral_profiles WHERE entity_id = $1::uuid",
+        existing_rows = await conn.fetch(
+            "SELECT entity_id::text, metadata FROM behavioral_profiles "
+            "WHERE entity_id = ANY($1::uuid[])",
+            list(nodes),
+        )
+        existing_meta = {row["entity_id"]: row["metadata"] for row in existing_rows}
+        rows = [
+            (
                 node,
+                json.dumps(
+                    _with_graph_analytics(
+                        existing_meta.get(node), analytics_by_node[node], community_id_for.get(node)
+                    ),
+                    default=str,
+                ),
             )
-            if existing:
-                meta = _decode_meta(existing["metadata"])
-                meta["graph_analytics"] = analytics
-                if community_id is not None:
-                    meta["community_id"] = community_id
-                else:
-                    meta.pop("community_id", None)
-                await conn.execute("""
-                    UPDATE behavioral_profiles
-                    SET metadata = $1::jsonb, updated_at = NOW()
-                    WHERE entity_id = $2::uuid
-                """, json.dumps(meta, default=str), node)
-            else:
-                meta = {"graph_analytics": analytics}
-                if community_id is not None:
-                    meta["community_id"] = community_id
-                await conn.execute("""
-                    INSERT INTO behavioral_profiles (entity_id, metadata)
-                    VALUES ($1::uuid, $2::jsonb)
-                    ON CONFLICT (entity_id) DO UPDATE SET
-                        metadata = $2::jsonb, updated_at = NOW()
-                """, node, json.dumps(meta, default=str))
+            for node in nodes
+        ]
+        await conn.executemany("""
+            INSERT INTO behavioral_profiles (entity_id, metadata)
+            VALUES ($1::uuid, $2::jsonb)
+            ON CONFLICT (entity_id) DO UPDATE SET
+                metadata = EXCLUDED.metadata, updated_at = NOW()
+        """, rows)
 
     stats = {
         "nodes": n,

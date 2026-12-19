@@ -3,9 +3,11 @@ The shared vault migration and analyzer runtime plan is specified in
 `unifiedcollector/.agents/tickets/2026-12-19-vault-runtime/`. Bryan approved
 and authorized the exFAT 32 KiB staged migration; preserve only the
 collector/analyzer vault trees and leave all services stopped after restoration.
-Commit/push of current tracked dirt is the first gate; no storage or runtime
-action has started. Evidence supports targeted phase gains, not a 10x
-end-to-end claim.
+Commit/push of prior tracked dirt passed. Vault staging is running with
+consumers stopped. Offline runtime work now has an exact content-fingerprint
+calibration cache and a batched graph-metadata writer; focused tests pass and
+disposable-DB validation is next. Evidence supports targeted phase gains, not
+a 10x end-to-end claim.
 
 # STATE — unifiedanalyzer (2026-12-16)
 
