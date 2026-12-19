@@ -1,3 +1,12 @@
+# CURRENT CROSS-REPO DRAFT (2026-12-19)
+The shared vault migration and analyzer runtime plan is specified in
+`unifiedcollector/.agents/tickets/2026-12-19-vault-runtime/`. Bryan approved
+and authorized the exFAT 32 KiB staged migration; preserve only the
+collector/analyzer vault trees and leave all services stopped after restoration.
+Commit/push of current tracked dirt is the first gate; no storage or runtime
+action has started. Evidence supports targeted phase gains, not a 10x
+end-to-end claim.
+
 # STATE — unifiedanalyzer (2026-12-16)
 
 History through 2026-12-15 (Supabase recovery, Phase 0/1, analyzer reset,
