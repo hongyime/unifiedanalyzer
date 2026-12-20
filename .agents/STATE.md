@@ -30,6 +30,11 @@ R2 graph persistence now reads existing metadata once and upserts bounded
 501-node mocked persistence proof confirms one metadata read and batches of
 500 plus 1; 13 focused graph tests pass.
 
+R3 calibration cache proof: unchanged canonical labels hit the durable cache;
+changing feature content invalidates it and reruns validation. The watchdog now
+returns `cache_hit` for not-ready results too. Focused calibration tests:
+39 passed.
+
 # STATE — unifiedanalyzer (2026-12-16)
 
 History through 2026-12-15 (Supabase recovery, Phase 0/1, analyzer reset,

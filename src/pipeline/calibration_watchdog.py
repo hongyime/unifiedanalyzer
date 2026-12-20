@@ -151,6 +151,7 @@ async def check_calibration_readiness() -> dict:
         "labels": n_labels,
         "n_positive": n_pos,
         "n_negative": n_neg,
+        "cache_hit": bool(result.get("cache_hit")),
         "lr_auc_loo": lr_auc,
         "noisy_or_auc": no_auc,
         "delta": delta,
