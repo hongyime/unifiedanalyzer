@@ -25,6 +25,11 @@ back to the all-pairs oracle. On a deterministic 2,000-entity sparse-cluster
 corpus the tuple-identical candidate run took 7.041s versus 43.444s baseline
 (6.17x CPU); this is synthetic, not a production speed claim.
 
+R2 graph persistence now reads existing metadata once and upserts bounded
+500-row batches without changing graph-owned keys or unrelated metadata. A
+501-node mocked persistence proof confirms one metadata read and batches of
+500 plus 1; 13 focused graph tests pass.
+
 # STATE — unifiedanalyzer (2026-12-16)
 
 History through 2026-12-15 (Supabase recovery, Phase 0/1, analyzer reset,

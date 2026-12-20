@@ -6,6 +6,8 @@ from src.db.connection import get_analyzer_pool
 
 logger = logging.getLogger(__name__)
 
+_PROFILE_WRITE_BATCH_SIZE = 500
+
 
 def _decode_meta(raw) -> dict:
     if isinstance(raw, dict):
@@ -28,6 +30,26 @@ def _with_graph_analytics(metadata, analytics: dict, community_id: str | None) -
     else:
         result["community_id"] = community_id
     return result
+
+
+def _graph_profile_rows(
+    nodes: set[str],
+    existing_meta: dict[str, object],
+    analytics_by_node: dict[str, dict],
+    community_id_for: dict[str, str],
+) -> list[tuple[str, str]]:
+    return [
+        (
+            node,
+            json.dumps(
+                _with_graph_analytics(
+                    existing_meta.get(node), analytics_by_node[node], community_id_for.get(node)
+                ),
+                default=str,
+            ),
+        )
+        for node in nodes
+    ]
 
 
 async def compute_graph_analytics() -> dict:
@@ -199,24 +221,15 @@ async def compute_graph_analytics() -> dict:
             list(nodes),
         )
         existing_meta = {row["entity_id"]: row["metadata"] for row in existing_rows}
-        rows = [
-            (
-                node,
-                json.dumps(
-                    _with_graph_analytics(
-                        existing_meta.get(node), analytics_by_node[node], community_id_for.get(node)
-                    ),
-                    default=str,
-                ),
-            )
-            for node in nodes
-        ]
-        await conn.executemany("""
+        rows = _graph_profile_rows(nodes, existing_meta, analytics_by_node, community_id_for)
+        query = """
             INSERT INTO behavioral_profiles (entity_id, metadata)
             VALUES ($1::uuid, $2::jsonb)
             ON CONFLICT (entity_id) DO UPDATE SET
                 metadata = EXCLUDED.metadata, updated_at = NOW()
-        """, rows)
+        """
+        for start in range(0, len(rows), _PROFILE_WRITE_BATCH_SIZE):
+            await conn.executemany(query, rows[start:start + _PROFILE_WRITE_BATCH_SIZE])
 
     stats = {
         "nodes": n,
