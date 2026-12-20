@@ -185,7 +185,7 @@ def _date_span(start: date, end: date) -> int:
     return (end - start).days + 1
 
 
-def _compute_temporal_candidates(
+def _compute_temporal_candidates_baseline(
     hour_dists: dict[str, list[float]],
     entity_events: dict[str, list[datetime]],
 ) -> tuple[
@@ -367,6 +367,20 @@ def _compute_temporal_candidates(
         "coabsence_pairs": len(coabsence_pairs),
     }
     return stats, tier1_pairs, copost_pairs, copresence_pairs, coabsence_pairs
+
+
+def _compute_temporal_candidates(
+    hour_dists: dict[str, list[float]],
+    entity_events: dict[str, list[datetime]],
+) -> tuple[
+    dict[str, int],
+    list[tuple[str, str, float]],
+    list[tuple[str, str, int, int, float, float]],
+    list[tuple[str, str, int, int, float, float]],
+    list[tuple[str, str, int, int, int, float, float, float]],
+]:
+    """Current all-pairs baseline retained for exact candidate comparisons."""
+    return _compute_temporal_candidates_baseline(hour_dists, entity_events)
 
 
 async def correlate_activity() -> dict:

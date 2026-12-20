@@ -17,6 +17,11 @@ collector, facetracker), all torn down after use. Full run: 5742 passed,
 8-character callback-token assertion. Vault stage rsync remains in progress;
 no services were restarted.
 
+R1 baseline: `temporal_correlation` now exposes the original all-pairs
+calculation as an exact oracle. A differential fixture covers all four
+relation types and boundary windows; 32 focused temporal tests pass. Candidate
+pruning is not enabled yet.
+
 # STATE — unifiedanalyzer (2026-12-16)
 
 History through 2026-12-15 (Supabase recovery, Phase 0/1, analyzer reset,

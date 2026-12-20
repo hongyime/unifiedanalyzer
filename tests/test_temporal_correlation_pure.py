@@ -19,6 +19,8 @@ import pytest
 from src.pipeline.temporal_correlation import (
     _MIN_EVENTS,
     _cosine,
+    _compute_temporal_candidates,
+    _compute_temporal_candidates_baseline,
     _date_span,
     _decode_meta,
     _hour_idf_weights,
@@ -230,3 +232,39 @@ class TestTightCooccurrence:
         k, days, pval = _tight_cooccurrence(a, b, window_sec=300)
         assert k > 0
         assert days >= 1
+
+
+# ---------------------------------------------------------------------------
+# Candidate differential baseline
+# ---------------------------------------------------------------------------
+
+def _all_relation_fixture() -> tuple[dict[str, list[float]], dict[str, list[datetime]]]:
+    """Two entities with threshold-boundary timestamps for every relation."""
+    start = datetime(2024, 1, 1, 1, tzinfo=timezone.utc)
+    offsets = (0, 4, 8, 12, 16, 20)
+    events_a = [start + timedelta(days=day, hours=index % 3) for index, day in enumerate(offsets)]
+    # Exactly at the 60-second co-presence boundary, and inside the 120-second
+    # Tier-1 gate. The five dates leave 16 matched-silent days in the 21-day span.
+    events_b = [event + timedelta(seconds=60) for event in events_a]
+    dist = [0.0] * 24
+    for event in events_a:
+        dist[event.hour] += 1.0
+    return {"a": dist, "b": list(dist)}, {"a": events_a, "b": events_b}
+
+
+class TestTemporalCandidateBaseline:
+    def test_baseline_covers_all_relation_types_at_window_boundaries(self):
+        hour_dists, entity_events = _all_relation_fixture()
+        result = _compute_temporal_candidates_baseline(hour_dists, entity_events)
+        _stats, tier1, copost, copresence, coabsence = result
+
+        assert [pair[:2] for pair in tier1] == [("a", "b")]
+        assert [pair[:2] for pair in copost] == [("a", "b")]
+        assert [pair[:2] for pair in copresence] == [("a", "b")]
+        assert [pair[:2] for pair in coabsence] == [("a", "b")]
+
+    def test_current_candidate_entrypoint_is_tuple_identical_to_baseline(self):
+        hour_dists, entity_events = _all_relation_fixture()
+        assert _compute_temporal_candidates(hour_dists, entity_events) == (
+            _compute_temporal_candidates_baseline(hour_dists, entity_events)
+        )
