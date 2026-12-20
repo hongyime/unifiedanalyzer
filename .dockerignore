@@ -18,6 +18,7 @@ venv
 
 # Local env + data (image reads config via env_file at run time, not build)
 .env
+!.env.example
 # data/ is broadly excluded because it holds runtime scratch (media, embeddings)
 # — but the vendored OSINT rulesets shipped in data/*.json MUST make it into
 # the image so pipeline phases like wmn_fanout can load them at runtime.
@@ -25,6 +26,10 @@ data/*
 !data/wmn-data.json
 !data/README.md
 docs
+
+# The test-only Docker target copies these repository fixtures explicitly.
+!docs/
+!docs/collector-contract.md
 
 # OS / editor
 .DS_Store
@@ -35,6 +40,7 @@ Thumbs.db
 # Exclude local settings, identities, tests, and runtime artifacts from all stages.
 .env*
 **/.env*
+!.env.example
 .agents
 .claude
 **/credentials*.json
@@ -43,6 +49,8 @@ Thumbs.db
 **/*.key
 tests
 **/tests
+!tests/
+!tests/**
 build
 dist
 backups
@@ -61,3 +69,4 @@ dev-input
 **/*.[kK][eE][yY]
 **/*.[pP]12
 **/*.[pP][fF][xX]
+!.env.example

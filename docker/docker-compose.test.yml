@@ -17,9 +17,9 @@ services:
     environment:
       POSTGRES_USER: collector
       POSTGRES_PASSWORD: collector
-      POSTGRES_DB: unifiedanalyzer
+      POSTGRES_DB: analyzer_ci
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U collector -d unifiedanalyzer"]
+      test: ["CMD-SHELL", "pg_isready -U collector -d analyzer_ci"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -30,30 +30,37 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile
+      target: test
     depends_on:
       test-postgres:
         condition: service_healthy
+    network_mode: "service:test-postgres"
+    volumes:
+      - ../../unifiedcollector:/app/.test-upstream/collector-reviewed:ro
     environment:
-      ANALYZER_DATABASE_URL: postgres://collector:collector@test-postgres:5432/unifiedanalyzer
-      COLLECTOR_DATABASE_URL: postgres://collector:collector@test-postgres:5432/unifiedanalyzer
+      # The shared network namespace gives this disposable runner a loopback
+      # Postgres endpoint, which the fixture safety gate requires.
+      ANALYZER_DATABASE_URL: postgres://collector:collector@127.0.0.1:5432/analyzer_ci
+      COLLECTOR_DATABASE_URL: postgres://collector:collector@127.0.0.1:5432/collector_ci
+      ANALYZER_CI_SCHEMA_SETUP: "1"
       PYTEST_INTEGRATION_DB_ONLY: "1"
       # Disable heavy optional features that need GPU/drive mounts.
       RUN_SCHEDULER: "0"
       ENTITY_ENRICHMENT_ENABLED: "0"
       FACE_WORKER_ENABLED: "0"
       ANALYZER_DB_BACKUP_ENABLED: "0"
+      # Keep collection-time media directories inside this disposable runner.
+      COLLECTOR_MEDIA_ROOT: /tmp/collector
+      MEDIA_DERIVED_PATH: /tmp/media_derived
       # Silence noisy optional integrations.
       TELEGRAM_BOT_TOKEN: ""
       SUPABASE_INDICATOR_EXPORT_MODE: "disabled"
     command: >
       sh -c "
         echo '=== Applying schema ===' &&
-        python -m src.main schema &&
+        python -m scripts.bootstrap_integration_db &&
         echo '=== Running test suite ===' &&
-        python -m pytest tests/ -q
-          --cov=src
-          --cov-report=term-missing
-          --cov-fail-under=40
+        python -m pytest tests/ -q --cov=src --cov-report=term-missing --cov-fail-under=40
       "
     # Propagate the pytest exit code so --exit-code-from works.
     restart: "no"

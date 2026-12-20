@@ -10,6 +10,13 @@ tests pass. The disposable DB applied schema successfully but its test image
 lacks pytest/coverage, so that full run failed and was removed. Evidence
 supports targeted phase gains, not a 10x end-to-end claim.
 
+2026-12-21 update: the disposable compose test runner now has an isolated
+test-only image and guarded two-database schema bootstrap (analyzer,
+collector, facetracker), all torn down after use. Full run: 5742 passed,
+2 failed, 1 skipped, coverage 52.80%; remaining failure is the stale
+8-character callback-token assertion. Vault stage rsync remains in progress;
+no services were restarted.
+
 # STATE — unifiedanalyzer (2026-12-16)
 
 History through 2026-12-15 (Supabase recovery, Phase 0/1, analyzer reset,

@@ -33,3 +33,17 @@ RUN chmod +x /app/embed-backfill-loop.sh
 USER appuser
 EXPOSE 8001
 CMD ["python", "-m", "src.main", "serve"]
+
+# Keep test tools and repository-only test fixtures out of the production image.
+FROM dependencies AS test
+RUN pip install --no-cache-dir pytest-cov pytest-asyncio anyio
+COPY --chown=appuser:appuser src/ src/
+COPY --chown=appuser:appuser data/ data/
+COPY --chown=appuser:appuser tests/ tests/
+COPY --chown=appuser:appuser scripts/ scripts/
+COPY --chown=appuser:appuser docs/ docs/
+COPY --chown=appuser:appuser docker/ docker/
+COPY --chown=appuser:appuser .github/ .github/
+COPY --chown=appuser:appuser .env.example .env.example
+COPY --chown=appuser:appuser pyproject.toml pyproject.toml
+USER appuser
