@@ -35,6 +35,19 @@ changing feature content invalidates it and reruns validation. The watchdog now
 returns `cache_hit` for not-ready results too. Focused calibration tests:
 39 passed.
 
+R4 resolver is explicitly deferred: singleton name merging mutates candidates
+as it traverses the full ordered pair set, and no frozen corpus plus
+tuple-for-tuple oracle exists yet. Reusing the unrelated Phase-4.5 block index
+would risk changing merge/review output.
+
+R5 embedding batch selection is explicitly unchanged. A read-only,
+network-disabled 512-title model benchmark produced identical vector bytes for
+32/64/128, but 32 was fastest (78.9 vs 73.8 vs 67.4 titles/s). The requirement
+now bounds `tokenizers` below 1.0: a fresh image had selected 1.0.0, which
+lacks `Tokenizer.enable_truncation`; the rebuilt isolated image selected 0.23.3
+and exercised the API. No end-to-end persistence configuration change was
+made without an isolated ordering/idempotency/index proof.
+
 # STATE — unifiedanalyzer (2026-12-16)
 
 History through 2026-12-15 (Supabase recovery, Phase 0/1, analyzer reset,
