@@ -20,7 +20,10 @@ no services were restarted.
 R1 baseline: `temporal_correlation` now exposes the original all-pairs
 calculation as an exact oracle. A differential fixture covers all four
 relation types and boundary windows; 32 focused temporal tests pass. Candidate
-pruning is not enabled yet.
+pruning now requires two shared active dates; dense/excessive indexes fall
+back to the all-pairs oracle. On a deterministic 2,000-entity sparse-cluster
+corpus the tuple-identical candidate run took 7.041s versus 43.444s baseline
+(6.17x CPU); this is synthetic, not a production speed claim.
 
 # STATE — unifiedanalyzer (2026-12-16)
 

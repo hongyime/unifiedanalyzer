@@ -93,6 +93,8 @@ _COABSENCE_MIN_SILENCE_JACCARD = 0.72
 # window and require p < threshold, Bonferroni-adjusted for the pair count.
 _COPOST_PVALUE = float(os.getenv("TEMPORAL_COPOST_PVALUE", "0.01"))
 _EPOCH_FLOOR = datetime(2010, 1, 1, tzinfo=timezone.utc)
+_CANDIDATE_MAX_ENTITIES_PER_DAY = 1_000
+_CANDIDATE_MAX_PAIRS = 2_000_000
 
 
 def _decode_meta(raw) -> dict:
@@ -185,9 +187,44 @@ def _date_span(start: date, end: date) -> int:
     return (end - start).days + 1
 
 
-def _compute_temporal_candidates_baseline(
+def _pair_key(eid_a: str, eid_b: str) -> tuple[str, str]:
+    return (eid_a, eid_b) if eid_a < eid_b else (eid_b, eid_a)
+
+
+def _lossless_candidate_pairs(
+    entity_events: dict[str, list[datetime]],
+) -> set[tuple[str, str]] | None:
+    """Return pairs sharing two active dates, or ``None`` to use all pairs.
+
+    Every emitted relation already requires at least two shared active dates:
+    tight co-occurrence and co-presence require two; co-post and co-absence
+    require three. The limits keep the candidate index bounded; falling back
+    to the exact baseline is deliberately conservative for dense days.
+    """
+    entities_by_day: dict[date, set[str]] = defaultdict(set)
+    for eid, timestamps in entity_events.items():
+        for occurred_at in timestamps:
+            entities_by_day[occurred_at.date()].add(eid)
+
+    shared_day_counts: dict[tuple[str, str], int] = defaultdict(int)
+    for entity_ids in entities_by_day.values():
+        if len(entity_ids) > _CANDIDATE_MAX_ENTITIES_PER_DAY:
+            return None
+        ordered_ids = sorted(entity_ids)
+        for index, eid_a in enumerate(ordered_ids):
+            for eid_b in ordered_ids[index + 1:]:
+                key = (eid_a, eid_b)
+                if key not in shared_day_counts:
+                    if len(shared_day_counts) >= _CANDIDATE_MAX_PAIRS:
+                        return None
+                shared_day_counts[key] += 1
+    return {pair for pair, days in shared_day_counts.items() if days >= 2}
+
+
+def _compute_temporal_candidates_for_pairs(
     hour_dists: dict[str, list[float]],
     entity_events: dict[str, list[datetime]],
+    candidate_pairs: set[tuple[str, str]] | None,
 ) -> tuple[
     dict[str, int],
     list[tuple[str, str, float]],
@@ -217,6 +254,8 @@ def _compute_temporal_candidates_baseline(
     tier1_pairs: list[tuple[str, str, float]] = []  # (a, b, weighted_similarity)
     for i, eid_a in enumerate(tier1_eligible):
         for eid_b in tier1_eligible[i + 1:]:
+            if candidate_pairs is not None and _pair_key(eid_a, eid_b) not in candidate_pairs:
+                continue
             sim = _weighted_cosine(hour_dists[eid_a], hour_dists[eid_b], idf)
             if sim < _HOUR_SIM_THRESHOLD:
                 continue
@@ -252,6 +291,8 @@ def _compute_temporal_candidates_baseline(
 
     for i, eid_a in enumerate(active_entities):
         for eid_b in active_entities[i + 1:]:
+            if candidate_pairs is not None and _pair_key(eid_a, eid_b) not in candidate_pairs:
+                continue
             ts_a = entity_events[eid_a]
             ts_b = entity_events[eid_b]
             # Restrict to the window where BOTH are active so one entity's long
@@ -369,6 +410,19 @@ def _compute_temporal_candidates_baseline(
     return stats, tier1_pairs, copost_pairs, copresence_pairs, coabsence_pairs
 
 
+def _compute_temporal_candidates_baseline(
+    hour_dists: dict[str, list[float]],
+    entity_events: dict[str, list[datetime]],
+) -> tuple[
+    dict[str, int],
+    list[tuple[str, str, float]],
+    list[tuple[str, str, int, int, float, float]],
+    list[tuple[str, str, int, int, float, float]],
+    list[tuple[str, str, int, int, int, float, float, float]],
+]:
+    return _compute_temporal_candidates_for_pairs(hour_dists, entity_events, None)
+
+
 def _compute_temporal_candidates(
     hour_dists: dict[str, list[float]],
     entity_events: dict[str, list[datetime]],
@@ -379,8 +433,9 @@ def _compute_temporal_candidates(
     list[tuple[str, str, int, int, float, float]],
     list[tuple[str, str, int, int, int, float, float, float]],
 ]:
-    """Current all-pairs baseline retained for exact candidate comparisons."""
-    return _compute_temporal_candidates_baseline(hour_dists, entity_events)
+    """Compute exact temporal candidates through a bounded lossless index."""
+    candidate_pairs = _lossless_candidate_pairs(entity_events)
+    return _compute_temporal_candidates_for_pairs(hour_dists, entity_events, candidate_pairs)
 
 
 async def correlate_activity() -> dict:

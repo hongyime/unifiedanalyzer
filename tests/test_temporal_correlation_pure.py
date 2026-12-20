@@ -16,6 +16,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
+import src.pipeline.temporal_correlation as temporal_correlation
 from src.pipeline.temporal_correlation import (
     _MIN_EVENTS,
     _cosine,
@@ -24,6 +25,7 @@ from src.pipeline.temporal_correlation import (
     _date_span,
     _decode_meta,
     _hour_idf_weights,
+    _lossless_candidate_pairs,
     _tight_cooccurrence,
     _weighted_cosine,
 )
@@ -265,6 +267,15 @@ class TestTemporalCandidateBaseline:
 
     def test_current_candidate_entrypoint_is_tuple_identical_to_baseline(self):
         hour_dists, entity_events = _all_relation_fixture()
+        assert _lossless_candidate_pairs(entity_events) == {("a", "b")}
+        assert _compute_temporal_candidates(hour_dists, entity_events) == (
+            _compute_temporal_candidates_baseline(hour_dists, entity_events)
+        )
+
+    def test_dense_candidate_input_falls_back_to_exact_baseline(self, monkeypatch):
+        hour_dists, entity_events = _all_relation_fixture()
+        monkeypatch.setattr(temporal_correlation, "_CANDIDATE_MAX_ENTITIES_PER_DAY", 1)
+        assert _lossless_candidate_pairs(entity_events) is None
         assert _compute_temporal_candidates(hour_dists, entity_events) == (
             _compute_temporal_candidates_baseline(hour_dists, entity_events)
         )
