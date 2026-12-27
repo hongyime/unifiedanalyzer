@@ -176,3 +176,16 @@ SPEC batches 1-6, triage T00-T13) archived verbatim in
    pre-existing; fund DB seeding vs lower fail-under).
 4. Bryan: spot-check 58 medium-confidence LLM adjudication labels (SPEC-02).
 5. Instagram `tagged_in`: collector-owned (explicit tagger payload + backfill).
+
+## Branch audit 2026-12-27
+- Local main fast-forwarded to origin/main (`fcdd630`, 3 commits incl.
+  heartbeat + .env.tpl Shared-vault refs). Only remote branch was
+  dependabot PR #8 (source-map-js 1.2.1→1.2.2, package-lock only):
+  merged `--no-ff` as `ea41383`, pushed, PR auto-closed MERGED, remote
+  branch auto-deleted. No local non-main branches, stashes, extra
+  worktrees, or uncommitted work existed. Final: main only, clean, 0/0.
+- Frontend `npm ci` installs source-map-js 1.2.2; `npm run build` passes.
+  Local host pytest (no-DB, 7 insightface-dependent modules ignored):
+  5317 passed / 341 failed / 72 skipped — failures trace to missing
+  `insightface` in the host env, not this JS-only merge (last docker
+  full run in STATE above: 5742 passed / 2 failed).
